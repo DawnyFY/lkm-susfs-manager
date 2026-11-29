@@ -20,6 +20,14 @@
  * the feature hands over its struct susfs_fp_hook.
  */
 #include <linux/kernel.h>
+/* 1.3.3 fork P2：GCC 不允许 static 函数带 externally_visible（clang 允许），
+ * 旧 KMI（5.10/5.15）只能用 GCC 编内核与模块，所以按编译器区分。 */
+#if defined(__clang__)
+#define SUSFS_VISIBLE __visible
+#else
+#define SUSFS_VISIBLE
+#endif
+
 #include <linux/bits.h>
 #include <linux/dcache.h>
 #include <linux/fs.h>
@@ -71,7 +79,7 @@ typedef void (*avc_fn_t)(u32 ssid, u32 tsid, u16 tclass, u32 requested,
 			 u32 audited, u32 denied, int result, void *a);
 static avc_fn_t avc_orig;
 
-static void __visible __nocfi noinline
+static void SUSFS_VISIBLE __nocfi noinline
 avc_wrapper(u32 ssid, u32 tsid, u16 tclass, u32 requested, u32 audited,
 	    u32 denied, int result, void *a)
 {
@@ -122,7 +130,7 @@ typedef void (*avc_fn_t)(void *state, u32 ssid, u32 tsid, u16 tclass,
 			 void *a);
 static avc_fn_t avc_orig;
 
-static void __visible __nocfi noinline
+static void SUSFS_VISIBLE __nocfi noinline
 avc_wrapper(void *state, u32 ssid, u32 tsid, u16 tclass, u32 requested,
 	    u32 audited, u32 denied, int result, void *a)
 {
@@ -181,7 +189,7 @@ static bool target_is_avc(enum susfs_hook_target target)
 typedef int (*inode_perm_fn_t)(void *idmap, struct inode *inode, int mask);
 static inode_perm_fn_t inode_perm_orig;
 
-static int __visible __nocfi noinline
+static int SUSFS_VISIBLE __nocfi noinline
 inode_perm_wrapper(void *idmap, struct inode *inode, int mask)
 {
 	struct susfs_inode_ctx ctx = { .inode = inode, .mask = mask, .ret = 0 };
@@ -202,7 +210,7 @@ inode_perm_wrapper(void *idmap, struct inode *inode, int mask)
 typedef int (*inode_perm_fn_t)(struct inode *inode, int mask);
 static inode_perm_fn_t inode_perm_orig;
 
-static int __visible __nocfi noinline
+static int SUSFS_VISIBLE __nocfi noinline
 inode_perm_wrapper(struct inode *inode, int mask)
 {
 	struct susfs_inode_ctx ctx = { .inode = inode, .mask = mask, .ret = 0 };

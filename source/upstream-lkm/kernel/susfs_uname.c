@@ -12,7 +12,7 @@
 #include "susfs_uname_policy.h"
 #include "susfs_uname_phys.h"
 
-long __visible __nocfi noinline
+long __nocfi noinline
 susfs_uname_wrap(const struct pt_regs *regs)
 {
     susfs_syscall_fn_t orig = susfs_uname_orig_get();

@@ -1,0 +1,103 @@
+From: lkm-susfs-manager <noreply@example.invalid>
+Subject: [PATCH 2/2] build: GCC 与 6.18 兼容（不改运行语义）
+
+为支持用 GCC 交叉编译旧 KMI（5.10/5.15，clang 18 编不了它们的 stack_pointer 写法），
+并支持 6.18 的符号命名空间前缀，做四处构建期兼容改动：
+
+1. susfs_hooks.c / susfs_uname.c：__visible 改为 SUSFS_VISIBLE 条件宏
+   （GCC 不允许 static 函数带 externally_visible）
+2. susfs_uname_phys.c：显式接住 copy_to_user 的返回值（GCC 的 warn_unused_result 是错误）
+3. susfs_main.c：6.18 起补 MODULE_IMPORT_NS(ANDROID_GKI_VFS_...)
+
+均不影响 clang 路径的代码生成，只影响「能不能编过」。
+---
+--- a/kernel/susfs_hooks.c
++++ b/kernel/susfs_hooks.c
+@@ -20,6 +20,14 @@
+  * the feature hands over its struct susfs_fp_hook.
+  */
+ #include <linux/kernel.h>
++/* 1.3.3 fork P2：GCC 不允许 static 函数带 externally_visible（clang 允许），
++ * 旧 KMI（5.10/5.15）只能用 GCC 编内核与模块，所以按编译器区分。 */
++#if defined(__clang__)
++#define SUSFS_VISIBLE __visible
++#else
++#define SUSFS_VISIBLE
++#endif
++
+ #include <linux/bits.h>
+ #include <linux/dcache.h>
+ #include <linux/fs.h>
+@@ -71,7 +79,7 @@
+ 			 u32 audited, u32 denied, int result, void *a);
+ static avc_fn_t avc_orig;
+ 
+-static void __visible __nocfi noinline
++static void SUSFS_VISIBLE __nocfi noinline
+ avc_wrapper(u32 ssid, u32 tsid, u16 tclass, u32 requested, u32 audited,
+ 	    u32 denied, int result, void *a)
+ {
+@@ -122,7 +130,7 @@
+ 			 void *a);
+ static avc_fn_t avc_orig;
+ 
+-static void __visible __nocfi noinline
++static void SUSFS_VISIBLE __nocfi noinline
+ avc_wrapper(void *state, u32 ssid, u32 tsid, u16 tclass, u32 requested,
+ 	    u32 audited, u32 denied, int result, void *a)
+ {
+@@ -181,7 +189,7 @@
+ typedef int (*inode_perm_fn_t)(void *idmap, struct inode *inode, int mask);
+ static inode_perm_fn_t inode_perm_orig;
+ 
+-static int __visible __nocfi noinline
++static int SUSFS_VISIBLE __nocfi noinline
+ inode_perm_wrapper(void *idmap, struct inode *inode, int mask)
+ {
+ 	struct susfs_inode_ctx ctx = { .inode = inode, .mask = mask, .ret = 0 };
+@@ -202,7 +210,7 @@
+ typedef int (*inode_perm_fn_t)(struct inode *inode, int mask);
+ static inode_perm_fn_t inode_perm_orig;
+ 
+-static int __visible __nocfi noinline
++static int SUSFS_VISIBLE __nocfi noinline
+ inode_perm_wrapper(struct inode *inode, int mask)
+ {
+ 	struct susfs_inode_ctx ctx = { .inode = inode, .mask = mask, .ret = 0 };
+--- a/kernel/susfs_uname.c
++++ b/kernel/susfs_uname.c
+@@ -12,7 +12,7 @@
+ #include "susfs_uname_policy.h"
+ #include "susfs_uname_phys.h"
+ 
+-long __visible __nocfi noinline
++long __nocfi noinline
+ susfs_uname_wrap(const struct pt_regs *regs)
+ {
+     susfs_syscall_fn_t orig = susfs_uname_orig_get();
+--- a/kernel/susfs_uname_phys.c
++++ b/kernel/susfs_uname_phys.c
+@@ -34,8 +34,10 @@
+ 			       values->release, SUSFS_UNAME_LEN);
+ 	if (uncopied && stop_on_fault)
+ 		return;
+-	(void)copy_to_user((char __user *)name + offsetof(struct new_utsname, version),
+-			   values->version, SUSFS_UNAME_LEN);
++	/* 1.3.3 fork P2：GCC 把 warn_unused_result 当错误，显式接住返回值 */
++	uncopied = copy_to_user((char __user *)name + offsetof(struct new_utsname, version),
++				values->version, SUSFS_UNAME_LEN);
++	(void)uncopied;
+ }
+ 
+ struct uname_args {
+--- a/kernel/susfs_main.c
++++ b/kernel/susfs_main.c
+@@ -390,4 +390,8 @@
+ #else
+ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+ #endif
++/* 1.3.3 fork P2：6.18 起该命名空间加了 ANDROID_GKI_ 前缀，不导入就会 modpost 报错 */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
++#endif
+ MODULE_DESCRIPTION("SUSFS guard LKM (susfs_guard_lkm) v2.3.0-gki");

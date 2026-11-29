@@ -2201,7 +2201,7 @@ static bool sus_path_path_is_ours(const char *path)
 }
 
 /* 1.3.3 fork patch P1: 定义在文件后部，proc 解析器先用到 */
-int sus_path_add_entry(const char *pathname, bool allow_pending, bool self_protect);
+int sus_path_add_entry(const char *pathname, bool allow_pending);
 
 static int sus_path_command(const char *val, int *removed_out)
 {
@@ -2240,7 +2240,7 @@ static int sus_path_command(const char *val, int *removed_out)
         if (!adding && sus_path_path_is_ours(arg))
             return -EPERM;
         if (adding) {
-            int rc = looping ? sus_path_add_entry(arg, true, false)
+            int rc = looping ? sus_path_add_entry(arg, true)
                              : sus_path_add_hidden(arg);
 
             if (rc)
@@ -3122,7 +3122,7 @@ void sus_path_exit(void)
  * 让 supercall 与 /proc/susfs_path 共用同一套实现。
  * allow_pending=true 时，kern_path() 返回 -ENOENT 不当作失败，而是建 pending 条目，
  * 由 sus_path_pending_arm() 的延迟工作重试解析（这正是 CMD_SUSFS_ADD_SUS_PATH_LOOP 的语义）。 */
-int sus_path_add_entry(const char *pathname, bool allow_pending, bool self_protect)
+int sus_path_add_entry(const char *pathname, bool allow_pending)
 {
     struct sus_path_entry *e;
     struct path path;
@@ -3157,7 +3157,6 @@ int sus_path_add_entry(const char *pathname, bool allow_pending, bool self_prote
         e->dev = (u64)inode->i_sb->s_dev;
         e->ino = (u64)inode->i_ino;
         e->inode = inode;
-        e->self_protect = self_protect;
         ihold(inode);
         if (sus_path_iop_arm(e))
             atomic_inc(&n_iop_arm_fail);
@@ -3167,7 +3166,7 @@ int sus_path_add_entry(const char *pathname, bool allow_pending, bool self_prote
     if (!inode)
         sus_path_basename(e->path, e->name, sizeof(e->name));
     INIT_LIST_HEAD(&e->list);
-    rc = sus_path_publish_entry(e, self_protect);
+    rc = sus_path_publish_entry(e, true);
     if (rc) {
         if (e->inode) {
             sus_path_iop_restore(e);
@@ -3210,7 +3209,7 @@ void sus_path_supercall(unsigned int cmd, void __user **arg)
         goto out;
     }
     info.err = sus_path_add_entry(info.target_pathname,
-                                  cmd == CMD_SUSFS_ADD_SUS_PATH_LOOP, true);
+                                  cmd == CMD_SUSFS_ADD_SUS_PATH_LOOP);
 out:
     /* Input commands write only err, never the payload fields. */
     if (copy_to_user(&((struct st_susfs_sus_path __user *)*arg)->err,

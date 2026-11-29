@@ -145,3 +145,36 @@ CRC 是按「编译时内核」算的，跨内核必然不匹配（实测 6.6.66
 - 本次构建的目标是 `android15-6.6` 这一台设备；其它 KMI 仍需各自按同法构建（或继续用官方 .ko）
 - `[ours: clear/del refuse it]` 标记：本构建下节点里所有规则都被标为「本模块所有」，
   导致 `ctl.sh status` 的 rules 计数为 0（计数故意排除 ours 项）。待查是 CLI 与节点两条下发路径的 `self_protect` 差异。
+
+---
+
+## 2026-11-28 深夜暂停：多 KMI fork 构建的中断点
+
+### 已完成
+
+| KMI | 产物 | 状态 |
+|---|---|---|
+| android15-6.6 | `_fork66/susfs_guard_lkm-android15-6.6-fork.ko` | ✅ 真机验证通过（add_loop 七项用例） |
+| android14-6.1 | `_fork66/susfs_guard_lkm-android14-6.1-fork.ko` (7,044,072 B) | ✅ 编译产出，未真机验证 |
+
+### 未完成（各有明确原因与已定位的解法）
+
+- **5.10 ×2 / 5.15 ×2**：内核用 GCC 编成功；模块编译需要 GCC 兼容改动
+  （`susfs_hooks.c` / `susfs_uname.c` 里的 `__visible` 已改为编译器条件宏 `SUSFS_VISIBLE`，
+  最后一次重编正在跑时被叫停，重跑即可）
+- **6.12 / 6.18**：内核编译失败 `redefinition of __gendwarfksyms_ptr_task_work_add`
+  —— 新内核用 gendwarfksyms 自动为导出符号生成指针，与我们为 QEMU 测试加的 `EXPORT_SYMBOL` 冲突。
+  **解法**：构建发行用 .ko 时不要加那 5 个 `EXPORT_SYMBOL`（只有 QEMU 测试才需要）。
+
+### 重跑方式
+
+```sh
+# WSL 内
+bash /mnt/d/aimod/_fix2a.sh          # 5.10/5.15：复用已编好的内核树，只重编模块（GCC）
+# 6.12/6.18：改 _fixall.sh，去掉 _exp_any.py 调用后重跑
+```
+
+### 设备
+
+跑的是 1.3.3 + android15-6.6 的 fork .ko（`integrity=ok`、`rules=16`），
+按用户要求**不重启**；后续 UI/功能改动走「重装模块 + 改配置」。

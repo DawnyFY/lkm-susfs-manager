@@ -34,8 +34,10 @@ void susfs_uname_write_user(void __user *name, const struct susfs_uname_values *
 			       values->release, SUSFS_UNAME_LEN);
 	if (uncopied && stop_on_fault)
 		return;
-	(void)copy_to_user((char __user *)name + offsetof(struct new_utsname, version),
-			   values->version, SUSFS_UNAME_LEN);
+	/* 1.3.3 fork P2：GCC 把 warn_unused_result 当错误，显式接住返回值 */
+	uncopied = copy_to_user((char __user *)name + offsetof(struct new_utsname, version),
+				values->version, SUSFS_UNAME_LEN);
+	(void)uncopied;
 }
 
 struct uname_args {

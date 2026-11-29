@@ -390,4 +390,8 @@ MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
 #else
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #endif
+/* 1.3.3 fork P2：6.18 起该命名空间加了 ANDROID_GKI_ 前缀，不导入就会 modpost 报错 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
+#endif
 MODULE_DESCRIPTION("SUSFS guard LKM (susfs_guard_lkm) v2.3.0-gki");
