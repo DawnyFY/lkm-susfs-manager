@@ -178,3 +178,28 @@ bash /mnt/d/aimod/_fix2a.sh          # 5.10/5.15：复用已编好的内核树�
 
 跑的是 1.3.3 + android15-6.6 的 fork .ko（`integrity=ok`、`rules=16`），
 按用户要求**不重启**；后续 UI/功能改动走「重装模块 + 改配置」。
+
+### QEMU 验证矩阵（2026-11-29）
+
+装置：`tools/qemu/` + 上游 `tools/susfs_insmod.c` 编成的静态 loader（走与设备相同的
+「按 kallsyms 改写符号后 init_module」路径），内核用各自 KMI 分支源码编。
+
+| KMI | 加载 | add_loop | uid 10123 隐藏 | 结论 |
+|---|---|---|---|---|
+| android15-6.6 | ✅ | ✅ | ✅ | PASS（另有真机验证） |
+| android14-6.1 | ✅ | ✅ | ✅ | PASS |
+| android16-6.12 | ✅ | ✅ | ✅ | PASS |
+| android17-6.18 | ✅ | ✅ | ✅ | PASS |
+| android13-5.15 | ❌ | — | — | kallrecon 失败（见下） |
+| android14-5.15 | ❌ | — | — | 同上 |
+| android12-5.10 | ❌ | — | — | 同上 + clang 18 编不动内核 |
+| android13-5.10 | ❌ | — | — | 同上 |
+
+**5.10/5.15 失败原因**：模块自带的 kallrecon 通过扫描内核代码特征重建 kallsyms，
+在我们本地编译的 5.10/5.15 内核上返回失败（`kallrecon discovery failed (3/4, klp=0)`，
+并伴随 `BPF: Invalid name_offset`）。已排除：`CONFIG_KALLSYMS_ALL/BASE_RELATIVE` 均已开启、
+改用 clang 编内核（替换了 `stack_pointer.h` 与 `kgdb.h` 的 clang 18 不兼容写法）后仍失败。
+
+留下的结论：这 4 个产物**编译正确但本地无法验证加载**，需要在真实 5.10/5.15 设备上确认。
+5.10 的内核用 clang 18 编不过（vdso gettimeofday.h 的 `register asm("x1")` 等），
+只能用 GCC，而那会让 kallrecon 的特征扫描彻底对不上。
