@@ -9,7 +9,7 @@ import Wizard from "./components/Wizard.vue";
 import StatusTab from "./components/StatusTab.vue";
 import { hasKsu } from "./bridge";
 import { t } from "./i18n";
-import { clearBanner, closeWizard, openWizard, refreshStatus, state, withBusy } from "./store";
+import { clearBanner, closeWizard, openWizard, pillKind, refreshStatus, state, withBusy } from "./store";
 
 const WIZARD_KEY = "wizard_done_v1";
 function readWizardFlag(): boolean {
@@ -62,17 +62,35 @@ function tabFromHash(): TabId {
 const current = computed(() => TABS.find((x) => x.id === tab.value)?.comp);
 const noKsu = ref(!hasKsu());
 const pillClass = computed(() => {
-  const s = state.status;
-  if (!state.loaded) return "pill";
-  if (s.integrity && s.integrity !== "ok") return "pill bad";
-  if (s.apply_result && s.apply_result !== "success" && s.apply_result !== "not_tested") return "pill bad";
-  return "pill ok";
+  switch (pillKind()) {
+    case "detecting":
+      return "pill";
+    case "integrity_bad":
+    case "apply_failed":
+    case "paused":
+      return "pill bad";
+    default:
+      return "pill ok";
+  }
 });
+// 徽章文案必须与颜色说同一件事：以前只要「SUSFS 在」就写「运行中」，
+// 于是 apply_result=failed（红点）或 autoload=paused（守卫暂停自动加载）时，
+// 页面一边标红一边说运行中，用户看到的是「一切正常」。
 const pillText = computed(() => {
-  if (!state.loaded) return t("app.detecting");
-  const s = state.status;
-  if (s.susfs_kernel === "none" || s.lkm_present === "0") return t("common.off");
-  return t("status.running");
+  switch (pillKind()) {
+    case "detecting":
+      return t("app.detecting");
+    case "off":
+      return t("common.off");
+    case "integrity_bad":
+      return t("app.badge.integrity_bad");
+    case "apply_failed":
+      return t("app.badge.apply_failed");
+    case "paused":
+      return t("app.badge.paused");
+    default:
+      return t("status.running");
+  }
 });
 
 function pick(id: TabId): void {

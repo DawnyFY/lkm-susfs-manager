@@ -52,6 +52,32 @@ export function mergeStatus(patch: Record<string, string>): void {
   state.loaded = true;
 }
 
+// 顶部徽章的语义判定（唯一实现）：App.vue 只负责把 kind 映射成文案与颜色，
+// 这样「红点却说运行中」这类不一致可以在单元测试里直接锁住。
+//   detecting     还没读到状态
+//   off           SUSFS 没就绪 / LKM 没加载
+//   integrity_bad 完整性自检失败
+//   apply_failed  规则应用失败
+//   paused        开机守卫暂停了自动加载（再失败两次就会自禁用，必须显式暴露）
+//   running       正常
+export type PillKind =
+  | "detecting"
+  | "off"
+  | "integrity_bad"
+  | "apply_failed"
+  | "paused"
+  | "running";
+
+export function pillKind(): PillKind {
+  if (!state.loaded) return "detecting";
+  const s = state.status;
+  if (s.susfs_kernel === "none" || s.lkm_present === "0") return "off";
+  if (s.integrity && s.integrity !== "ok") return "integrity_bad";
+  if (s.apply_result === "failed") return "apply_failed";
+  if (s.autoload === "paused") return "paused";
+  return "running";
+}
+
 export async function refreshStatus(): Promise<void> {
   const s = await getStatus();
   state.status = s;
