@@ -1,0 +1,69 @@
+Subject: [PATCH] kallrecon: recover v1 offsets head from adjacent symbol count
+
+Do not count leading linker padding as symbols or discard real zero-offset aliases.
+Validated against real 5.15 kallsyms metadata: 141331 symbols, 6 padding words.
+Keep midpoint symbol probing and subsequent names/markers validation.
+
+diff --git a/kernel/kallrecon/lib/discover.c b/kernel/kallrecon/lib/discover.c
+index e41e1e2..303d13d 100644
+--- a/kernel/kallrecon/lib/discover.c
++++ b/kernel/kallrecon/lib/discover.c
+@@ -253,6 +253,49 @@ static void publish_offsets(unsigned long cand, int len,
+ 	klnum_val = len;
+ }
+ 
++/* A v1 run can include linker padding before the first zero offset.
++ * Recover its head from the adjacent num_syms, not by dropping all zeros:
++ * multiple real symbols can legitimately have offset zero. */
++static int commit_offsets_v1(unsigned long cand, int len,
++			     unsigned long *best_cand, int *best_len)
++{
++	unsigned long tail = (cand + (unsigned long)len * 4 + 7) & ~7UL;
++
++	if (cand >= kltable_addr)
++		return 0;
++	for (int delta = -8; delta <= 8; delta += 8) {
++		unsigned long rb_addr = tail + delta;
++		unsigned long head, rb, verified_rb_addr;
++		u32 ns, zero;
++		int ok = 1;
++
++		if (rb_addr + 16 > kltable_addr ||
++		    safe_read(&ns, (void *)(rb_addr + 8), 4) ||
++		    ns < KS_RUN_MIN || ns > (unsigned int)len + 1)
++			continue;
++		head = (rb_addr - (unsigned long)ns * 4) & ~7UL;
++		if (head < cand || head - cand > KS_PAGE_MASK + 1 ||
++		    safe_read(&zero, (void *)head, 4) || zero != 0)
++			continue;
++		for (unsigned long p = cand; p < head; p += 4) {
++			if (safe_read(&zero, (void *)p, 4) || zero != 0) {
++				ok = 0;
++				break;
++			}
++		}
++		if (!ok || !verify_offsets_rb(head, ns, &rb, &verified_rb_addr) ||
++		    verified_rb_addr != rb_addr)
++			continue;
++		publish_offsets(head, ns, best_cand, best_len);
++		klbase_addr = rb_addr;
++		klbase_val = rb;
++		ks_dbg("[kallrecon] v1 head=0x%lx count=%u prefix=%lu\n",
++			head, ns, (head - cand) / 4);
++		return 1;
++	}
++	return 0;
++}
++
+ /* verify a candidate offsets run and publish the globals on success */
+ static int commit_offsets(unsigned long cand, int len,
+ 			  unsigned long *best_cand, int *best_len)
+@@ -261,6 +304,8 @@ static int commit_offsets(unsigned long cand, int len,
+ 
+ 	if (len < KS_RUN_MIN)
+ 		return 0;
++	if (commit_offsets_v1(cand, len, best_cand, best_len))
++		return 1;
+ 	if (verify_offsets_rb(cand, len, &rb, &rb_addr)) {
+ 		publish_offsets(cand, len, best_cand, best_len);
+ 		klbase_addr = rb_addr;

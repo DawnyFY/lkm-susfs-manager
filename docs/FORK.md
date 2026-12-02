@@ -179,27 +179,78 @@ bash /mnt/d/aimod/_fix2a.sh          # 5.10/5.15：复用已编好的内核树�
 跑的是 1.3.3 + android15-6.6 的 fork .ko（`integrity=ok`、`rules=16`），
 按用户要求**不重启**；后续 UI/功能改动走「重装模块 + 改配置」。
 
-### QEMU 验证矩阵（2026-11-29）
+### 历史：pre-BL QEMU 严格验证矩阵（2026-11-29）
 
-装置：`tools/qemu/` + 上游 `tools/susfs_insmod.c` 编成的静态 loader（走与设备相同的
-「按 kallsyms 改写符号后 init_module」路径），内核用各自 KMI 分支源码编。
+以下为当时的 16 项结果。当前 module/lib/fork 已升级到后文的 BL 34 项候选；旧原字节、源码与清单保存在 docs/qemu-133/historical-snapshot.tar.gz。
 
-| KMI | 加载 | add_loop | uid 10123 隐藏 | 结论 |
-|---|---|---|---|---|
-| android15-6.6 | ✅ | ✅ | ✅ | PASS（另有真机验证） |
-| android14-6.1 | ✅ | ✅ | ✅ | PASS |
-| android16-6.12 | ✅ | ✅ | ✅ | PASS |
-| android17-6.18 | ✅ | ✅ | ✅ | PASS |
-| android13-5.15 | ❌ | — | — | kallrecon 失败（见下） |
-| android14-5.15 | ❌ | — | — | 同上 |
-| android12-5.10 | ❌ | — | — | 同上 + clang 18 编不动内核 |
-| android13-5.10 | ❌ | — | — | 同上 |
+上方“未完成/重跑方式”保留为历史记录；当前构建与验收以本节为准。
+八份最终 stripped fork 产物已按原字节通过加载、pending→resolved、root 可见、
+UID 10123 的 ENOENT 和目录隐藏共 16 项断言；已拷入 module/lib/fork，SHA 与测试输入一致。
 
-**5.10/5.15 失败原因**：模块自带的 kallrecon 通过扫描内核代码特征重建 kallsyms，
-在我们本地编译的 5.10/5.15 内核上返回失败（`kallrecon discovery failed (3/4, klp=0)`，
-并伴随 `BPF: Invalid name_offset`）。已排除：`CONFIG_KALLSYMS_ALL/BASE_RELATIVE` 均已开启、
-改用 clang 编内核（替换了 `stack_pointer.h` 与 `kgdb.h` 的 clang 18 不兼容写法）后仍失败。
+| KMI | 编译器 | 严格 QEMU | 产物 SHA256 前 12 位 |
+|---|---|---|---|
+| android12-5.10 | GCC 13.3 | PASS 16/16 | 22b0d4235fb9 |
+| android13-5.10 | Clang 18.1.3 | PASS 16/16 | 2dff93cbc789 |
+| android13-5.15 | Clang 18.1.3 | PASS 16/16 | 23a3fdb8522d |
+| android14-5.15 | Clang 18.1.3 | PASS 16/16 | a5c37e88b537 |
+| android14-6.1 | Clang 18.1.3 | PASS 16/16 | ea98d7bf04bc |
+| android15-6.6 | Clang 18.1.3 | PASS 16/16 | 4f34b5c9527e |
+| android16-6.12 | Clang 18.1.3 | PASS 16/16 | 96ec5564fb3a |
+| android17-6.18 | Clang 18.1.3 | PASS 16/16 | fd1243cac737 |
 
-留下的结论：这 4 个产物**编译正确但本地无法验证加载**，需要在真实 5.10/5.15 设备上确认。
-5.10 的内核用 clang 18 编不过（vdso gettimeofday.h 的 `register asm("x1")` 等），
-只能用 GCC，而那会让 kallrecon 的特征扫描彻底对不上。
+**根因与修复**：v1 kallsyms offsets 之前的链接对齐零字节被计入单调扫描长度。
+android13-5.15 实际 141331 个符号被当成 141337 个，真实候选被排除，扩大扫描后误选布局。
+P3 补丁依据相邻 relative_base/num_syms 还原真正起点，只丢弃已验证的零 padding，保留
+真实 offset=0 符号。94 个主机边界用例覆盖奇偶符号数、零别名、padding、扫描尾偏差和损坏头。
+
+android12-5.10 另有构建树配置漂移：实际 Image 是 GCC + KASAN_HW_TAGS，后续 .config
+却变为 Clang + KASAN_GENERIC；模块因此引用 Image 不具备的 __asan_* 符号。
+从 Image 内恢复原配置并 prepare 后测试通过，Image/vmlinux/Module.symvers 的 SHA 保持不变。
+“GCC 会让 kallrecon 必然失效”的旧归因已撤回。
+
+旧 harness 曾忽略普通 UID 检查失败和部分进程错误；旧四份 PASS 不当作本轮验收证据。
+新 harness 有 8 项判定器自测，并以旧失败模块和非 ELF 输入做过真实负向控制，均明确返回失败。
+
+**证据与边界**：详见 tools/qemu/README.md、docs/qemu-133/matrix.json 和各 KMI 的完整 serial.log、
+inputs.json、源码/构建输入哈希。静态测试 loader 与发行动态 loader 不是同一二进制；
+部分 fixture 内核含额外测试导出；本轮未操作手机，不宣称最终八份产物已获设备侧验收。
+项目配置/加载生命周期审计另有待修项，QEMU PASS 不代表整个版本已获发布验收。
+
+## 当前未发布候选：BL proc 视图实验
+
+在前三份补丁上追加 0004-experimental-bl-proc-view.patch，kernel_bl_hide 默认关闭。开启时只处理四个精确 BL 标量字段，全局影响 proc 输出；不改变真实 BL、属性或硬件证明。具体接口、失效条件和探针饱和限制见 docs/qemu-133-bl/README.md。
+
+八版本全部通过 34 项断言（272 项），两个真实加载负例也被正确判失败。已逐文件核对源码清单、八份当前产物、两层 provenance 和新日志；0004 在独立旧源快照应用后与构建输入逐文件一致。历史 8×16 快照也单独复验通过。
+
+这仍是 fixture 内核和静态 loader 结果，未证明厂商 ABI/CRC 或发行动态 loader 兼容。APatch 5.4 设备仅做只读 native SUSFS 查询，不用于本 BL 实验加载。旧 dist ZIP 未重打包，未提交或发布。
+
+## 未发布候选：属性区重写层（spoof_prop）
+
+`bl_hide` 的三路视图都建立在"每次读取现生成"的接口上（`cmdline_proc_show`、
+`boot_config_proc_show`、`memory_read_from_buffer`）。属性走的是另一条路：bionic 直接
+mmap `/dev/__properties__/<context>`，值只存在于页缓存里，proc 钩子看不到也改不到。
+
+新增的 `spoof_prop` 层因此直接改写属性区页缓存：
+
+- 目标属性：`ro.boot.verifiedbootstate`、`ro.boot.flash.locked`、`ro.boot.vbmeta.device_state`、
+  `ro.boot.device_state`、`partition.{system,vendor,product,system_ext,odm}.verified`；
+  可选对齐项 `ro.boot.vbmeta.digest`、`ro.build.version.security_patch`、
+  `ro.vendor.build.security_patch`、`ro.product.{,vendor.,odm.}manufacturer`（不配置即不动）。
+- **不推进属性 serial**：serial 是检测方拿来和系统镜像基线对比的计数器，改它本身就是痕迹；
+  值在框架启动前改写，没有任何进程缓存过旧字符串。
+- 记录校验：只有值槽是 NUL 结尾的可打印串、名字恰好在记录里出现时才写，避免改到属性 trie。
+- 目标值来源：`config/prop_spoof.conf`（`key = value`，缺键 fail-open），也可被
+  `/data/adb/blcompat/targets.conf` 覆盖，便于与证书替换层对齐。
+- 接口：`/sys/module/susfs_guard_lkm/parameters/prop_spoof`（写 1 重新应用）、
+  `prop_spoof_status`（记录数）。
+
+验收状态：`spoof_prop.o` 与 `bl_hide.o` 在 5.4 与 6.x 树上编译无警告；
+设备侧验证在 5.4 的 Mi 11 Ultra 上完成（duck detector 由 Danger 2 降到 Danger 0），
+**但本轮 fork 产物尚未在对应 KMI 的真机上加载验证**，QEMU/编译通过不等于设备验收。
+
+### 附：从快照构建时的软链接陷阱
+
+`D:\kernel-src\android1*-src` 这类导出快照会把 git 软链接写成普通文本（内容为目标相对路径）。
+内核源码里 `arch/arm64/tools/syscall_64.tbl` 就是软链接，退化成文本后 `scripts/syscalltbl.sh`
+读到的是路径字符串，生成出只有 1 条 syscall 的 `unistd_64.h`，表现为 vdso 编译时报
+`__NR_gettimeofday` 未定义。用 `tools/qemu/fix_symlinks.sh <tree>` 修复即可。

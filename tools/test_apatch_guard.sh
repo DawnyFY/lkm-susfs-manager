@@ -77,6 +77,7 @@ file_older_than() { return 0; }
 restore_config_if_missing() { :; }
 ensure_skip_hide_file() { :; }
 cfg_ensure() { :; }
+cfg_purge_reserved() { :; }
 cfg_load() { :; }
 root_family() { echo TEST; }
 kernelpatch_present() { [ "${TEST_KP:-0}" = "1" ]; }

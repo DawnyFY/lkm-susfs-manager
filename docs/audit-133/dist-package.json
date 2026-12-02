@@ -1,0 +1,20 @@
+{
+  "built_at": "2026-11-30T01:38:33.361802+00:00",
+  "package": "dist/susfs_allinone-1.3.3-ui-fix.zip",
+  "bytes": 20329387,
+  "sha256": "7671d12d661d481b89e38cfd7292aff45371fe041a72e11c308f66e758afc1ed",
+  "zip_entries": 70,
+  "manifest_files": 56,
+  "manifest_sha256": "a4f03d6feb7ddf5dfda894b30ba2fc22087d2fcb9215b8b0f2034fe9edd9a7b1",
+  "license_gaps": [],
+  "crc_valid": true,
+  "source_bytes_match": true,
+  "permissions_valid": true,
+  "accepted_module_inputs_match": true,
+  "bl_evidence_check_exit": 0,
+  "previous_package_backup": null,
+  "published": false,
+  "device_operations": false,
+  "alternate_name_reason": "Original dist ZIP held open (native EBUSY); original retained unchanged",
+  "base_package_sha256": "a56fc82021f9227e97b4f086459049817b8d84e375a374f7347c830da5a0be97"
+}

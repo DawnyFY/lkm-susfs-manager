@@ -1,0 +1,4 @@
+Apply /root/kb/bl-final.5ha6bewf/runs/android14-5.15/run.ilenku/bootconfig.txt to /root/kb/bl-final.5ha6bewf/runs/android14-5.15/run.ilenku/initrd.cpio.gz
+	Number of nodes: 14
+	Size: 186 bytes
+	Checksum: 17003

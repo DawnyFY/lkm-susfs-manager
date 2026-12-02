@@ -1,0 +1,4 @@
+Apply /root/kb/bl-final.5ha6bewf/runs/android16-6.12/run.Ear4qT/bootconfig.txt to /root/kb/bl-final.5ha6bewf/runs/android16-6.12/run.Ear4qT/initrd.cpio.gz
+	Number of nodes: 14
+	Size: 186 bytes
+	Checksum: 17003

@@ -1947,6 +1947,12 @@ static long sus_path_filter(unsigned long buf, long count,
         return count;
     }
 
+    /* count comes from the caller and is unrelated to the bounce buffer's size: clamp it
+     * here so that "offset + reclen <= count" also bounds the write into tmp. */
+    count = min_t(size_t, count, DIRENT_BUF_SIZE);
+    /* d_reclen is a u16, so it cannot exceed DIRENT_BUF_SIZE; only count needs bounding. */
+    BUILD_BUG_ON(DIRENT_BUF_SIZE < 0x10000);
+
     while (offset < count) {
         unsigned long long ino = 0;
         unsigned short reclen;
@@ -1962,8 +1968,7 @@ static long sus_path_filter(unsigned long buf, long count,
         /* d_reclen is filesystem-supplied: bound it before it is used as a copy length, as
          * a step and before the bounce buffer is indexed. */
         if (reclen < lay->name_off + 1 ||
-            offset + reclen > count ||
-            reclen > DIRENT_BUF_SIZE) {
+            offset + reclen > count) {
             failed = true;
             break;
         }

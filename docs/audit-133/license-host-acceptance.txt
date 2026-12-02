@@ -1,0 +1,25 @@
+test_bad_digest_values (__main__.ComplianceTests.test_bad_digest_values) ... ok
+test_cli_exit_status_and_messages (__main__.ComplianceTests.test_cli_exit_status_and_messages) ... ok
+test_component_asset_map_can_register_pid_guard (__main__.ComplianceTests.test_component_asset_map_can_register_pid_guard) ... ok
+test_component_conflicts_cannot_override_hash_checks (__main__.ComplianceTests.test_component_conflicts_cannot_override_hash_checks) ... ok
+test_default_cli_selects_latest_numerically (__main__.ComplianceTests.test_default_cli_selects_latest_numerically) ... ok
+test_directory_and_symlink_collisions (__main__.ComplianceTests.test_directory_and_symlink_collisions) ... ok
+test_duplicate_json_and_alias_declarations (__main__.ComplianceTests.test_duplicate_json_and_alias_declarations) ... ok
+test_duplicate_zip_members (__main__.ComplianceTests.test_duplicate_zip_members) ... ok
+test_empty_package_registry_and_invalid_zip (__main__.ComplianceTests.test_empty_package_registry_and_invalid_zip) ... ok
+test_explicit_component_files_are_expected_assets (__main__.ComplianceTests.test_explicit_component_files_are_expected_assets) ... ok
+test_known_non_elf_tools_require_registration_even_empty (__main__.ComplianceTests.test_known_non_elf_tools_require_registration_even_empty) ... ok
+test_legacy_and_current_layouts (__main__.ComplianceTests.test_legacy_and_current_layouts) ... ok
+test_malformed_json_and_shapes (__main__.ComplianceTests.test_malformed_json_and_shapes) ... ok
+test_missing_and_wrong_digest (__main__.ComplianceTests.test_missing_and_wrong_digest) ... ok
+test_missing_manifest_and_asset_map (__main__.ComplianceTests.test_missing_manifest_and_asset_map) ... ok
+test_noncanonical_and_misplaced_members (__main__.ComplianceTests.test_noncanonical_and_misplaced_members) ... ok
+test_original_controls_and_negatives (__main__.ComplianceTests.test_original_controls_and_negatives) ... ok
+test_scalar_component_hash_binding (__main__.ComplianceTests.test_scalar_component_hash_binding) ... ok
+test_scripts_are_not_native_binaries (__main__.ComplianceTests.test_scripts_are_not_native_binaries) ... ok
+test_unknown_native_binaries_without_execute_mode (__main__.ComplianceTests.test_unknown_native_binaries_without_execute_mode) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.275s
+
+OK

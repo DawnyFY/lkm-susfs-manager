@@ -1,0 +1,82 @@
+[
+  {
+    "kmi": "android12-5.10",
+    "module_sha256": "1baa6e3bb5dd079770cf46b7dad26b5b103a0348d8e31c9a5e0ecfb64b2b5281",
+    "module_bytes": 745960,
+    "image_sha256": "71a7a55902ade8cf1a86a7e520acc9577960520e23c9db1b440812e5f9ebbfc9",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android13-5.10",
+    "module_sha256": "b527b6a7c5bbacc19d8f797e85d81b20e8584f90f9300da52ad3fb24398c9a74",
+    "module_bytes": 745960,
+    "image_sha256": "c63ae9e45b3fbfde8039a4adca879ea619ff7c1f892a46d87ad414beaba23dad",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android13-5.15",
+    "module_sha256": "f0bdea5b74c7cca1a32d9aa897839088164fd4046a082e149dae0086ceb271a6",
+    "module_bytes": 802752,
+    "image_sha256": "fbbb79df0f63b31d7b3a9385492726217109fd11720a24914a24a340ecbaf90c",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android14-5.15",
+    "module_sha256": "97d99b2ff903edf0495ce79b8017855ada631e12240072a1849cf7bd7d4dcb69",
+    "module_bytes": 805944,
+    "image_sha256": "4beb4c62e6c059d33dbd62b36f20e70be71883568a00fd6cd8f0e5ce0c5f4cc6",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android14-6.1",
+    "module_sha256": "4e617874f3c7d8d12af1705ed6bee4ac205b2e82263789d730453da5f3cc1f52",
+    "module_bytes": 850896,
+    "image_sha256": "b24fe410d2ffce436d1594e94b9de099f6dc3b07b59eb5b3a380152aa452e79d",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android15-6.6",
+    "module_sha256": "b958c3dd83452b287d5f6f266200a50e59c92225683f976ca20e44dd2c0eb96f",
+    "module_bytes": 760568,
+    "image_sha256": "cfb7fd6da06d007686c41513080b48da4254b811dd687074cff3aaa5199f1559",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android16-6.12",
+    "module_sha256": "d8803806378b4e232eced14a40c9d11385ef720c7be52a727fb4e808d44b716b",
+    "module_bytes": 822176,
+    "image_sha256": "52280c639711de8e4d5002b3a7ab2bfad3bf7502de63bdd4326fd78ef3a50990",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  },
+  {
+    "kmi": "android17-6.18",
+    "module_sha256": "01670ca01bb2ef71ceec86086bd2aca0b90b47d9cad925d931186567ec047178",
+    "module_bytes": 842576,
+    "image_sha256": "e501fc680d01fd5c9d8c43948829fce369b8fed87c6f2e50047b2904a5e05c80",
+    "base_assertions": 16,
+    "bl_assertions": 36,
+    "result": "PASS",
+    "date": "2026-12-01"
+  }
+]

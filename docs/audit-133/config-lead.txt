@@ -1,0 +1,10 @@
+state-before=0 state-after=1
+state-before=1 state-after=0
+auto_load=1anonymous_stats=1
+parsed auto_load=[1anonymous_stats=1] anonymous_stats=[]
+legacy read-save rc=1: rejected: config: line 2: reserved key force_bl_unlocked
+stale-before anonymous_stats=0
+stale-save rc=0 after anonymous_stats=1
+backup+commit failure rc=1: write failed: sus_path_loop.txt
+config.ini=MISSING
+sus_path.txt=MISSING

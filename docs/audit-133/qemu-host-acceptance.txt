@@ -1,0 +1,29 @@
+PASS: 94 v1 padding/count/zero-alias/corruption cases
+test_actual_control_lifecycle (test_bl_lifecycle.LifecycleTests.test_actual_control_lifecycle) ... ok
+test_fail_panic_exit (test_evidence.BLVerifierTests.test_fail_panic_exit) ... ok
+test_final_record (test_evidence.BLVerifierTests.test_final_record) ... ok
+test_missing_duplicate_unknown (test_evidence.BLVerifierTests.test_missing_duplicate_unknown) ... ok
+test_positive (test_evidence.BLVerifierTests.test_positive) ... ok
+test_corrupt_copy_rejected (test_evidence.InputTests.test_corrupt_copy_rejected) ... ok
+test_frozen_not_live_and_metadata_excluded (test_evidence.InputTests.test_frozen_not_live_and_metadata_excluded) ... ok
+test_full_bl_checker_and_required_gates (test_evidence.InputTests.test_full_bl_checker_and_required_gates) ... ok
+test_header_required_hash (test_evidence.InputTests.test_header_required_hash) ... ok
+test_legacy_archive_logs (test_evidence.InputTests.test_legacy_archive_logs) ... ok
+test_mid_copy_mutation_rejected (test_evidence.InputTests.test_mid_copy_mutation_rejected) ... ok
+test_missing_runner_inputs (test_evidence.InputTests.test_missing_runner_inputs) ... ok
+test_missing_source_and_empty_manifest (test_evidence.InputTests.test_missing_source_and_empty_manifest) ... ok
+test_complete (test_harness.VerdictTests.test_complete) ... ok
+test_duplicate_result (test_harness.VerdictTests.test_duplicate_result) ... ok
+test_guest_failure (test_harness.VerdictTests.test_guest_failure) ... ok
+test_kernel_failure (test_harness.VerdictTests.test_kernel_failure) ... ok
+test_missing_assertions (test_harness.VerdictTests.test_missing_assertions) ... ok
+test_no_result (test_harness.VerdictTests.test_no_result) ... ok
+test_old_false_positive (test_harness.VerdictTests.test_old_false_positive) ... ok
+test_process_failures (test_harness.VerdictTests.test_process_failures) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 3.719s
+
+OK
+PASS: actual bl_hide.c initial/partial registration failure -> retry -> unload; 8 balanced cycles
+PASS: actual bl_hide.c CONFIG_KRETPROBES=0 strict-warning build and disabled lifecycle

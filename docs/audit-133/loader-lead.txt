@@ -1,0 +1,41 @@
+switch rc=0 config=use_fork_lkm=0
+/d/aimod/_audit-loader-lead-Mnb3pT/switch/ctl.sh: line 481: /d/aimod/_audit-loader-lead-Mnb3pT/switch/config: Is a directory
+use_fork_lkm=1 已写入（下次 ctl.sh load 生效）
+[i] fork 版清单：
+    susfs_guard_lkm-test.ko
+[i] 说明：加载失败会自动回退官方版，不会失去 SUSFS
+success run=1 rc=0 attempts= fails=0 disable=no loaded=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/success/lib/fork/susfs_guard_lkm-test.ko loading=yes
+=== load ok ===
+fallback run=1 rc=0 attempts= fails=0 disable=no loaded=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/fallback/lib/fork/susfs_guard_lkm-test.ko loading=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/fallback/lib/susfs_guard_lkm-test.ko loading=no
+lkm_source=fork
+[!] fork 版 LKM 加载失败，回退官方版
+=== load ok ===
+partial run=1 rc=1 attempts=1 fails=1 disable=no loaded=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/partial/lib/fork/susfs_guard_lkm-test.ko loading=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/partial/lib/susfs_guard_lkm-test.ko loading=no
+[!] fork 版 LKM 加载失败，回退官方版
+eexist run=1 rc=1 attempts=1 fails=1 disable=no loaded=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/eexist/lib/fork/susfs_guard_lkm-test.ko loading=yes
+/d/aimod/_audit-loader-lead-Mnb3pT/eexist/lib/susfs_guard_lkm-test.ko loading=no
+[!] fork 版 LKM 加载失败，回退官方版
+loaded run=1 rc=0 attempts=1 fails=0 disable=no loaded=no
+loaded run=2 rc=0 attempts=2 fails=0 disable=no loaded=no
+loaded run=3 rc=0 attempts=2 fails=0 disable=yes loaded=no
+[i] 内核侧 SUSFS 已就绪（lkm），跳过 LKM 加载
+[i] 内核侧 SUSFS 已就绪（lkm），跳过 LKM 加载
+[!] 已连续 2 次加载未成功，自动禁用模块避免循环重启
+lockfail run=1 rc=1 attempts=1 fails= disable=no loaded=no
+lockfail run=2 rc=1 attempts=2 fails= disable=no loaded=no
+lockfail run=3 rc=0 attempts=2 fails= disable=yes loaded=no
+[!] 另一个 load 正在运行，跳过本次
+[!] 另一个 load 正在运行，跳过本次
+[!] 已连续 2 次加载未成功，自动禁用模块避免循环重启
+paused run=1 rc=0 attempts=1 fails= disable=no loaded=no
+paused run=2 rc=0 attempts=2 fails= disable=no loaded=no
+paused run=3 rc=0 attempts=2 fails= disable=yes loaded=no
+[i] 自动加载已暂停，跳过（ctl.sh resume_autoload 恢复）
+[i] 自动加载已暂停，跳过（ctl.sh resume_autoload 恢复）
+[!] 已连续 2 次加载未成功，自动禁用模块避免循环重启

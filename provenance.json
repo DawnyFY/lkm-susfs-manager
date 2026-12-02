@@ -21,7 +21,21 @@
     "susfs_guard_lkm-android15-6.6.ko": "214b8d5828e45c1307540fe4367beff013370be620cd3f9ad5754ca05515e182",
     "susfs_guard_lkm-android16-6.12.ko": "7051759ab8dd10099f83c7c4a0c9e6b98d18f81e6b49a22323b501133de0baa4",
     "susfs_guard_lkm-android17-6.18.ko": "3b5ea3ed23cb49bf7887df90e3e5f9db0fec8d6bfc23deef37bb6466214c6faa",
-    "susfs_insmod": "31ba51ada59345dd7d259ffa19bf76bad602c17a29c29058fe3df3a28702d1cf"
+    "susfs_insmod": "31ba51ada59345dd7d259ffa19bf76bad602c17a29c29058fe3df3a28702d1cf",
+    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "6e667e1ff8557004598e6fbacb1bbe5180c196b133b83a37273dcccf9e19b639",
+    "lib/fork/susfs_guard_lkm-android13-5.10.ko": "19ed161401b1bb73b7c2b97c4fa9322a2f2333df5d7e24ad7bdfaf6827476ed7",
+    "lib/fork/susfs_guard_lkm-android13-5.15.ko": "d364541c4dc1d54ec2f91138805243bbd70792ab257c3c3fe0bb9675701bf12c",
+    "lib/fork/susfs_guard_lkm-android14-5.15.ko": "3ae9e56594fe56dff1aa111a23f70eb74cdfc21847f10b11814767e8317755d1",
+    "lib/fork/susfs_guard_lkm-android14-6.1.ko": "96d5be5b7ada47a0f2081fff79fae7d316ab1f8ff2b49d95bfe560a9f91a8f54",
+    "lib/fork/susfs_guard_lkm-android15-6.6.ko": "2a9fb55a0cf8e76c040880f2ae6db119d30ab1a6c9bd0ec29372415cb538f6ce",
+    "lib/fork/susfs_guard_lkm-android16-6.12.ko": "a6b6099e2b198e289e85c5333c731814642ecc89c36d6b4264524290144ccc0e",
+    "lib/fork/susfs_guard_lkm-android17-6.18.ko": "7b40827499502396abcb033707ae15b74d3ec10575c2912c52f97bbd33261ce2",
+    "lib/pid_guard/5.10/generic_pid_guard.ko": "cd5d5351014e7f8ba63b8797851f1cc1dfcec899ce4db54630d0d4b3d88c2781",
+    "lib/pid_guard/5.15/generic_pid_guard.ko": "5cc5b69b4298b9f89bb45d18b6cb8528c616198680feef997310033bff27e06e",
+    "lib/pid_guard/6.1/generic_pid_guard.ko": "c36f084d4189a0d846945c38adaaf66ddc1248a2d88a78a4bac3dc8230bc2148",
+    "lib/pid_guard/6.12/generic_pid_guard.ko": "3fb239abc96f12134c3b83e4c1b125460502b123fa1e8a573f887cf3337fc0dd",
+    "lib/pid_guard/6.18/generic_pid_guard.ko": "0973a7578089e0beb389010bf41a8ddaec4fc140d922638f51cafb030b8f6512",
+    "lib/pid_guard/6.6/generic_pid_guard.ko": "5878c01a484b528f18ab432b57f01da46848be9c95a24dcab329b42008608149"
   },
   "license": "GPL-2.0",
   "components": [
@@ -59,12 +73,83 @@
     {
       "name": "Probe PID Guard LKM",
       "files": [
-        "lib/pid_guard/<kmi>/generic_pid_guard.ko"
+        "lib/pid_guard/5.10/generic_pid_guard.ko",
+        "lib/pid_guard/5.15/generic_pid_guard.ko",
+        "lib/pid_guard/6.1/generic_pid_guard.ko",
+        "lib/pid_guard/6.12/generic_pid_guard.ko",
+        "lib/pid_guard/6.18/generic_pid_guard.ko",
+        "lib/pid_guard/6.6/generic_pid_guard.ko"
       ],
       "author": "1stDawn (this project)",
       "repository": "bundled: source/generic_pid_guard/",
       "license": "GPL-2.0",
-      "modified": "self-developed, not derived from upstream; built per KMI with DDK images"
+      "modified": "self-developed, not derived from upstream; built per KMI with DDK images",
+      "assets_sha256": {
+        "lib/pid_guard/5.10/generic_pid_guard.ko": "cd5d5351014e7f8ba63b8797851f1cc1dfcec899ce4db54630d0d4b3d88c2781",
+        "lib/pid_guard/5.15/generic_pid_guard.ko": "5cc5b69b4298b9f89bb45d18b6cb8528c616198680feef997310033bff27e06e",
+        "lib/pid_guard/6.1/generic_pid_guard.ko": "c36f084d4189a0d846945c38adaaf66ddc1248a2d88a78a4bac3dc8230bc2148",
+        "lib/pid_guard/6.12/generic_pid_guard.ko": "3fb239abc96f12134c3b83e4c1b125460502b123fa1e8a573f887cf3337fc0dd",
+        "lib/pid_guard/6.18/generic_pid_guard.ko": "0973a7578089e0beb389010bf41a8ddaec4fc140d922638f51cafb030b8f6512",
+        "lib/pid_guard/6.6/generic_pid_guard.ko": "5878c01a484b528f18ab432b57f01da46848be9c95a24dcab329b42008608149"
+      },
+      "source_directory": "source/generic_pid_guard"
+    },
+    {
+      "name": "SUSFS fork build (optional, use_fork_lkm=1)",
+      "upstream": "inforcqb/susfs4ksu-for-lkm tag ver2.3.0 (commit 0e9f088)",
+      "patches": [
+        "patches/0001-proc-add-loop.patch",
+        "patches/0002-gcc-compat.patch",
+        "patches/0003-kallrecon-v1-padding.patch",
+        "patches/0004-experimental-bl-proc-view.patch"
+      ],
+      "how_built": "tools/qemu/build_fork.sh: android12-5.10 使用与 Image 对应的 GCC13/KASAN_HW_TAGS 配置及 -std=gnu11；其余使用 Clang18。清空 __versions sh_size、strip-debug 后按原字节 QEMU 验证。 Source pre/copy/post consistency checks freeze make input; source.sha256 is generated before make.",
+      "versions": true,
+      "files": [
+        "lib/fork/susfs_guard_lkm-android12-5.10.ko",
+        "lib/fork/susfs_guard_lkm-android13-5.10.ko",
+        "lib/fork/susfs_guard_lkm-android13-5.15.ko",
+        "lib/fork/susfs_guard_lkm-android14-5.15.ko",
+        "lib/fork/susfs_guard_lkm-android14-6.1.ko",
+        "lib/fork/susfs_guard_lkm-android15-6.6.ko",
+        "lib/fork/susfs_guard_lkm-android16-6.12.ko",
+        "lib/fork/susfs_guard_lkm-android17-6.18.ko"
+      ],
+      "license": "GPL-2.0",
+      "source_directory": "source/upstream-lkm",
+      "version_crc_check": false,
+      "versions_note": "保留 __versions 节但 sh_size=0，不构成跨厂商 ABI 兼容保证",
+      "assets_sha256": {
+        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "6e667e1ff8557004598e6fbacb1bbe5180c196b133b83a37273dcccf9e19b639",
+        "lib/fork/susfs_guard_lkm-android13-5.10.ko": "19ed161401b1bb73b7c2b97c4fa9322a2f2333df5d7e24ad7bdfaf6827476ed7",
+        "lib/fork/susfs_guard_lkm-android13-5.15.ko": "d364541c4dc1d54ec2f91138805243bbd70792ab257c3c3fe0bb9675701bf12c",
+        "lib/fork/susfs_guard_lkm-android14-5.15.ko": "3ae9e56594fe56dff1aa111a23f70eb74cdfc21847f10b11814767e8317755d1",
+        "lib/fork/susfs_guard_lkm-android14-6.1.ko": "96d5be5b7ada47a0f2081fff79fae7d316ab1f8ff2b49d95bfe560a9f91a8f54",
+        "lib/fork/susfs_guard_lkm-android15-6.6.ko": "2a9fb55a0cf8e76c040880f2ae6db119d30ab1a6c9bd0ec29372415cb538f6ce",
+        "lib/fork/susfs_guard_lkm-android16-6.12.ko": "a6b6099e2b198e289e85c5333c731814642ecc89c36d6b4264524290144ccc0e",
+        "lib/fork/susfs_guard_lkm-android17-6.18.ko": "7b40827499502396abcb033707ae15b74d3ec10575c2912c52f97bbd33261ce2"
+      },
+      "qemu_evidence": "docs/qemu-133-bl/matrix.json",
+      "qemu_scope": "8 local fixture kernels, static source loader, 34 strict assertions each; includes global proc BL views, not hardware attestation or production-device ABI validation",
+      "historical_qemu_evidence": "docs/qemu-133/matrix.json",
+      "historical_snapshot": {
+        "path": "docs/qemu-133/historical-snapshot.tar.gz",
+        "sha256": "f10f2f795c3f5f44a841548d7aebbe8325ba05993fbdeb8e82bea863829df6bb",
+        "contents": "pre-BL module artifacts, matching kernel source snapshot, provenance, GPL and NOTICE"
+      },
+      "source_manifest": "docs/qemu-133-bl/android12-5.10/source.sha256",
+      "experimental_bl_hide": {
+        "default": false,
+        "scope": "global /proc/cmdline and /proc/bootconfig views only",
+        "keys": [
+          "androidboot.verifiedbootstate",
+          "androidboot.flash.locked",
+          "androidboot.vbmeta.device_state",
+          "androidboot.device_state"
+        ],
+        "requires": "CONFIG_KRETPROBES plus successful proc-show probe registration",
+        "limitations": "Does not change real bootloader state, Android properties, or hardware attestation; probe saturation may expose original reads"
+      }
     }
   ],
   "source_offer": "See NOTICE for the written offer; upstream source tarballs are published with each GitHub release referenced above, or available on request for three years.",

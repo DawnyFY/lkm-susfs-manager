@@ -1,0 +1,5 @@
+androidboot.verifiedbootstate = "orange"
+androidboot.flash.locked = "0"
+androidboot.device_state = "unlocked"
+androidboot.vbmeta.device_state = "unlocked"
+bl_fixture.keep = "unchanged"

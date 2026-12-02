@@ -3,6 +3,7 @@ __arch_clear_user
 __arch_copy_from_user
 __arch_copy_to_user
 __check_object_size
+__copy_overflow
 __cpu_online_mask
 __fortify_panic
 __kmalloc_cache_noprof
@@ -20,6 +21,7 @@ __rcu_read_unlock
 __seq_puts
 __set_fixmap
 __stack_chk_fail
+__stack_chk_guard
 __wake_up
 __warn_printk
 __xa_alloc
@@ -58,6 +60,7 @@ kern_path
 kfree
 kmalloc_caches
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 mas_find

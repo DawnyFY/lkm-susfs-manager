@@ -9,6 +9,15 @@ hide_sus_mnts=1
 # 官方 KernelSU 的 CLI 没有该命令，会自动回退到 LKM 参数
 # /sys/module/susfs_guard_lkm/parameters/avc_su_ctx；置 0 可关闭并还原
 avc_spoof=0
+# 实验性 fork 内核 BL 视图：全局 /proc/cmdline、/proc/bootconfig；不改变真实锁或硬件证明
+# 仅在 fork 提供该参数时有效；0 关闭，1 启用。默认关闭。
+kernel_bl_hide=0
+# 属性区重写（fork LKM 的 spoof_prop 层）：把 /dev/__properties__ 里的 boot 面
+# （ro.boot.verifiedbootstate / flash.locked / vbmeta.device_state / partition.*.verified）
+# 改成与证书一致的值。与 kernel_bl_hide 互补：proc 视图管 /proc/cmdline 与 device-tree，
+# 这里管属性页缓存。不改变真实 BL 状态或硬件证明。目标值可在
+# config/prop_spoof.conf 里按 key = value 覆盖（缺失即用 LKM 内置默认）。
+prop_spoof=0
 # 应用时清理旧 sus_path 规则：
 #   0 = 只追加（默认，最保守）
 #   1 = 只移除本模块上次写入的规则，不动其他隐藏模块
@@ -40,8 +49,13 @@ manager_name=
 spoof_uname=0
 spoof_uname_release=
 spoof_uname_version=
-force_bl_unlocked=0
 # LKM 掉线看护间隔（分钟，0=关闭）
 watchdog_minutes=0
 # 上游 SUSFS 内核日志（0=关，减少 dmesg 里的 susfs_guard_lkm 行）
 susfs_log=0
+
+# 1.3.3：fork 版 LKM 自选开关
+#   0 = 用官方 ver2.3.0 LKM（默认，最稳）
+#   1 = 优先用 fork 版（多一个 /proc/susfs_path add_loop：路径稍后出现也能隐藏）
+# fork 版加载失败会自动回退官方版，不会让设备失去 SUSFS
+use_fork_lkm=0

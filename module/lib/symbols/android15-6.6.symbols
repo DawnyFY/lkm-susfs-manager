@@ -47,12 +47,14 @@ inode_permission
 iput
 is_vmalloc_addr
 jiffies
+kasan_flag_enabled
 kern_path
 kfree
 kmalloc_caches
 kmalloc_large
 kmalloc_trace
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 kvmalloc_node

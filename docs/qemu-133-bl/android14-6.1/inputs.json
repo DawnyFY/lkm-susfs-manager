@@ -1,0 +1,43 @@
+{
+  "schema": "bl-v1",
+  "image": {
+    "path": "/root/kb/trees/f-android14-6.1/arch/arm64/boot/Image",
+    "size": 35711488,
+    "sha256": "b24fe410d2ffce436d1594e94b9de099f6dc3b07b59eb5b3a380152aa452e79d"
+  },
+  "module": {
+    "path": "/root/kb/bl-final.5ha6bewf/artifacts/susfs_guard_lkm-android14-6.1.ko",
+    "size": 833328,
+    "sha256": "96d5be5b7ada47a0f2081fff79fae7d316ab1f8ff2b49d95bfe560a9f91a8f54"
+  },
+  "loader": {
+    "path": "/root/kb/qemu-fix/loader",
+    "size": 68136,
+    "sha256": "5b539758471c909ab46e348455f0d553fa4716a549869619e0f053d2d3cd4ffd"
+  },
+  "init": {
+    "path": "/root/kb/bl-final.5ha6bewf/runs/android14-6.1/run.hozGFA/root/init",
+    "size": 704368,
+    "sha256": "37a14ed860c3197f50f8fb6882c3ade80aa1a5c37186b4cfae0d1e99aa2703e7"
+  },
+  "init_source": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/bl/init.c",
+    "size": 4450,
+    "sha256": "3546ed1a8c6aa133285c594e1319b031c7c1f0d4bd45a4805eadfc4507ea5033"
+  },
+  "runner": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/bl/run.sh",
+    "size": 3237,
+    "sha256": "3d4fe570d7502e53b9c719db106339efe9b98c553a662d3889c620a475bec9a8"
+  },
+  "verifier": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/bl/verify_log.py",
+    "size": 1744,
+    "sha256": "b2cabe5b5e72e25294eede257a09d8ba11567f72177d5907308cc881cc39b728"
+  },
+  "guest_header": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/bl/bl_guest.h",
+    "size": 5311,
+    "sha256": "283d2ee49a9e53943ed5a832b0450da13d121571ebaa46dd18bd7e0f7c28b457"
+  }
+}

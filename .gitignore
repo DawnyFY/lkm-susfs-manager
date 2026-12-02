@@ -33,3 +33,7 @@ webui/dist/
 Thumbs.db
 __pycache__/
 *.pyc
+
+# Reviewed QEMU evidence, not transient runtime logs
+!docs/qemu-133/*/serial.log
+!docs/qemu-133/*/build.log

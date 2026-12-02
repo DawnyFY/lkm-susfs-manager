@@ -7,6 +7,8 @@ install_id
 description
 kernel
 kmi
+lkm_source
+lkm_source_requested
 lkm_present
 susfs_kernel
 lkm_variant
@@ -52,6 +54,10 @@ try_umount
 bootloader
 force_bl_unlocked
 integrity
+kernel_bl_hide_requested
+kernel_bl_hide_status
+prop_spoof_requested
+prop_spoof_status
 anonymous_stats
 [volatile]  # 值随设备/时间变化，比对时只校验键存在
 apply_fails

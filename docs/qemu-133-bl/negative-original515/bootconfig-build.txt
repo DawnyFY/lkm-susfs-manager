@@ -1,0 +1,4 @@
+Apply /root/kb/bl-final.5ha6bewf/negative-original515/run.DoTE3U/bootconfig.txt to /root/kb/bl-final.5ha6bewf/negative-original515/run.DoTE3U/initrd.cpio.gz
+	Number of nodes: 14
+	Size: 186 bytes
+	Checksum: 17003

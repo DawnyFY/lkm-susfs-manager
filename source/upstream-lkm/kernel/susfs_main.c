@@ -10,6 +10,8 @@
 #include <linux/fs.h>		/* d_inode() for the control-node labels */
 #include <linux/security.h>	/* security_secctx_to_secid(): the nodes' SELinux label */
 
+#include "bl_hide.h"
+#include "spoof_prop.h"
 #include "symbol_resolver.h"
 #include "ksu_allow_gate.h"	/* susfs_ksu_allow_kind: whether ksu_file applies at all */
 #include "patch_memory.h"	/* ksu_patch_memory_init(): the flush helper's name differs per kernel */
@@ -112,6 +114,8 @@ enum susfs_layer_id {
     SUSFS_L_AVC_SPOOF,
     SUSFS_L_SUPERCALL,
     SUSFS_L_HIDE_SYMS,
+    SUSFS_L_BL_HIDE,
+    SUSFS_L_SPOOF_PROP,
     SUSFS_L_COUNT,
 };
 
@@ -166,18 +170,22 @@ static struct susfs_layer {
     { "avc_spoof",	susfs_avc_spoof_init,		susfs_avc_spoof_exit,	false, SUSFS_FEAT_AVC_SPOOF },
     { "supercall",	susfs_supercall_init,		susfs_supercall_exit,	false, -1 },
     { "hide_syms",	susfs_hide_syms_init,		susfs_hide_syms_exit,	false, SUSFS_FEAT_HIDE_SYMS },
+    { "bl_hide", susfs_bl_hide_init, susfs_bl_hide_exit, false, -1 },
+    /* Not a proc view: rewrites the property areas, which no proc hook can reach. */
+    { "spoof_prop", susfs_spoof_prop_init, susfs_spoof_prop_exit, false, -1 },
 };
 
 /* Diagnostic: make one layer's init fail, by 1-based index, to exercise the rollback path
  * on the device - a `fatal` layer failing must leave the load with nothing armed.
- * `fail_layer=2` skips the ksu_umount_gate init WITHOUT failing the load (that layer is not fatal),
+ * `fail_layer=3` skips the ksu_umount_gate init WITHOUT failing the load (that layer is not fatal),
  * which is safe only because its flag defaults to the pre-#34 answer - see ksu_umount_gate.c.
  *
  * Index map (keep this list and the fail_layer= references in tools/verify-gki.sh and the layer
  * comments in sync whenever a layer is inserted):
- *   1 fp_hook   2 ksu_umount_gate  3 ksu_allow_gate  4 lsm_hook   5 sus_path
- *   6 create_gate  7 opath  8 dirent  9 uname  10 kstat  11 sus_map  12 sus_mount
- *   13 cmdline  14 open_redirect  15 enable_log  16 avc_spoof  17 supercall  18 hide_syms
+ *   1 fp_hook   2 hooks  3 ksu_umount_gate  4 ksu_allow_gate  5 lsm_hook  6 sus_path
+ *   7 create_gate  8 opath  9 dirent  10 uname  11 kstat  12 sus_map  13 sus_mount
+ *   14 cmdline  15 open_redirect  16 enable_log  17 avc_spoof  18 supercall
+ *   19 hide_syms  20 bl_hide
  */
 static int fail_layer;
 module_param_named(fail_layer, fail_layer, int, 0644);
@@ -224,6 +232,8 @@ static const struct {
     { SUSFS_L_AVC_SPOOF, false },
     { SUSFS_L_SUPERCALL, true },
     { SUSFS_L_HIDE_SYMS, false },
+    { SUSFS_L_BL_HIDE, false },
+    { SUSFS_L_SPOOF_PROP, false },
 };
 
 static int susfs_load_layer(int id, bool fatal)

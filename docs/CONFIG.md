@@ -9,9 +9,37 @@ auto_load=1
 hide_sus_mnts=1
 avc_spoof=1
 replace_rules=0
+prop_spoof=0
 ```
 
 > 配置值里不要写行内注释。WebUI 保存会拒绝“值含空白”的行；注释请单独占一行（以 `#` 开头）。auto_load=1 表示开机自动加载并应用；hide_sus_mnts=1 隐藏 SUS 挂载点；avc_spoof=1 默认开启（优先用 ksu_susfs 命令，官方 KernelSU 没有该命令时自动写 LKM 参数 avc_su_ctx；置 0 会还原原值）；replace_rules=0 只追加。
+
+`prop_spoof=0`：属性区重写（fork LKM 的 `spoof_prop` 层）。`kernel_bl_hide` 管的是 `/proc/cmdline` 与
+`/proc/device-tree`（每次读取现生成的视图），属性走的是另一条路——bionic 直接 mmap
+`/dev/__properties__/<context>`，所以只能在页缓存里改。开启后把 `ro.boot.verifiedbootstate`、
+`ro.boot.flash.locked`、`ro.boot.vbmeta.device_state`、`partition.*.verified` 改成与证书一致的值，
+**不推进属性 serial**（不留下 resetprop 那种计数痕迹），也不改变真实 BL 状态或硬件证明。
+目标值可在 `config/prop_spoof.conf` 用 `key = value` 覆盖（缺键即用内核内置默认，fail-open）：
+
+```ini
+verifiedbootstate   = green
+flash.locked        = 1
+vbmeta.device_state = locked
+partition_verified  = 1
+# 与 keystore 层签发的证书对齐（不写则保持真实值）
+# vbmeta.digest     = <sha256>
+# security_patch    = 2025-11-01
+# manufacturer      = <OEM>
+```
+
+目标值既可以手改 `config/prop_spoof.conf`，也可以在 WebUI 的「内核」卡片点 **目标值** 编辑
+（保存后若 `prop_spoof=1` 会立即重新应用）。对应的后端命令：
+
+```sh
+sh ctl.sh prop_spoof_bundle          # requested / supported / records / targets_present
+sh ctl.sh prop_targets_get           # 打印目标值文件（缺失时先按模板创建）
+sh ctl.sh prop_targets_set <base64>  # 校验后原子替换；未知键、空值、含空白/分号的值一律拒绝
+```
 
 其他配置：
 

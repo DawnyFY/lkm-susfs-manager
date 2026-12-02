@@ -1,0 +1,82 @@
+[
+  {
+    "kmi": "android12-5.10",
+    "module_sha256": "6e667e1ff8557004598e6fbacb1bbe5180c196b133b83a37273dcccf9e19b639",
+    "module_bytes": 588416,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android12-5.10/run.ItLoOb",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android12-5.10.oUODdQ",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "71a7a55902ade8cf1a86a7e520acc9577960520e23c9db1b440812e5f9ebbfc9"
+  },
+  {
+    "kmi": "android13-5.10",
+    "module_sha256": "19ed161401b1bb73b7c2b97c4fa9322a2f2333df5d7e24ad7bdfaf6827476ed7",
+    "module_bytes": 730824,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android13-5.10/run.xH5N9K",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android13-5.10.MEDTcS",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "c63ae9e45b3fbfde8039a4adca879ea619ff7c1f892a46d87ad414beaba23dad"
+  },
+  {
+    "kmi": "android13-5.15",
+    "module_sha256": "d364541c4dc1d54ec2f91138805243bbd70792ab257c3c3fe0bb9675701bf12c",
+    "module_bytes": 786408,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android13-5.15/run.MmJrG9",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android13-5.15.O5eDXj",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "fbbb79df0f63b31d7b3a9385492726217109fd11720a24914a24a340ecbaf90c"
+  },
+  {
+    "kmi": "android14-5.15",
+    "module_sha256": "3ae9e56594fe56dff1aa111a23f70eb74cdfc21847f10b11814767e8317755d1",
+    "module_bytes": 789640,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android14-5.15/run.ilenku",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android14-5.15.V64xNg",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "4beb4c62e6c059d33dbd62b36f20e70be71883568a00fd6cd8f0e5ce0c5f4cc6"
+  },
+  {
+    "kmi": "android14-6.1",
+    "module_sha256": "96d5be5b7ada47a0f2081fff79fae7d316ab1f8ff2b49d95bfe560a9f91a8f54",
+    "module_bytes": 833328,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android14-6.1/run.hozGFA",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android14-6.1.8froyV",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "b24fe410d2ffce436d1594e94b9de099f6dc3b07b59eb5b3a380152aa452e79d"
+  },
+  {
+    "kmi": "android15-6.6",
+    "module_sha256": "2a9fb55a0cf8e76c040880f2ae6db119d30ab1a6c9bd0ec29372415cb538f6ce",
+    "module_bytes": 796736,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android15-6.6/run.FxVSsV",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android15-6.6.ITWfmF",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "c75499687377530616f447aaae282141ba5c06aacc6e10c3a3571e97aca14742"
+  },
+  {
+    "kmi": "android16-6.12",
+    "module_sha256": "a6b6099e2b198e289e85c5333c731814642ecc89c36d6b4264524290144ccc0e",
+    "module_bytes": 804760,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android16-6.12/run.Ear4qT",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android16-6.12.lLYf5f",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "52280c639711de8e4d5002b3a7ab2bfad3bf7502de63bdd4326fd78ef3a50990"
+  },
+  {
+    "kmi": "android17-6.18",
+    "module_sha256": "7b40827499502396abcb033707ae15b74d3ec10575c2912c52f97bbd33261ce2",
+    "module_bytes": 821216,
+    "run": "/root/kb/bl-final.5ha6bewf/runs/android17-6.18/run.YB3rul",
+    "build": "/root/kb/bl-final.5ha6bewf/artifacts/build-android17-6.18.wPVDpv",
+    "result": "PASS",
+    "assertions": 34,
+    "image_sha256": "e501fc680d01fd5c9d8c43948829fce369b8fed87c6f2e50047b2904a5e05c80"
+  }
+]

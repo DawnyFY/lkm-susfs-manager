@@ -43,7 +43,7 @@ ready() {
 
 chk "LKM 标记存在 → lkm" "$(kind 1 "" "")" "lkm"
 chk "无标记但工具握手成功 → builtin" "$(kind 0 "$GOOD" "")" "builtin"
-# 无 /proc 节点时不能仅凭工具输出判定 builtin
+# 原生 prctl 握手不依赖 fork proc 节点
 PROC2="$TMP/proc2"; mkdir -p "$PROC2"
 kind_nonode() {
   ( _SUSFS_KIND=""
@@ -56,7 +56,7 @@ kind_nonode() {
     find_susfs_backup() { return 0; }
     susfs_kernel_kind )
 }
-chk "工具输出但无 /proc 节点 → 不判 builtin" "$(kind_nonode)" "none"
+chk "有效原生握手，无 proc 节点 → builtin" "$(kind_nonode)" "builtin"
 # 工具 exit 0 但版本/特性输出为空 → 不判 builtin
 EMPTYTOOL="$TMP/empty_tool"; printf '#!/bin/sh\nexit 0\n' > "$EMPTYTOOL"; chmod +x "$EMPTYTOOL"
 chk "工具 exit 0 但无有效输出 → none" "$(kind 0 "$EMPTYTOOL" "")" "none"
@@ -69,5 +69,9 @@ chk "LKM 标记优先于握手" "$(kind 1 "$GOOD" "")" "lkm"
 chk "内置时 ready=yes" "$(ready "$GOOD")" "yes"
 chk "都没有时 ready=no" "$(ready "")" "no"
 
+ECHO_TOOL="$TMP/echo_tool"; printf '#!/bin/sh\necho "$@"\n' > "$ECHO_TOOL"; chmod +x "$ECHO_TOOL"
+chk "echo 参数伪握手 → none" "$(kind 0 "$ECHO_TOOL" "")" "none"
+FAKE="$TMP/fake"; printf '#!/bin/sh\necho v2.1.0\n' > "$FAKE"; chmod +x "$FAKE"
+chk "仅版本重复输出 → none" "$(kind 0 "$FAKE" "")" "none"
 rm -rf "$TMP"
 exit "$fail"

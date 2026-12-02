@@ -2,7 +2,6 @@ ___ratelimit
 __arch_clear_user
 __arch_copy_from_user
 __arch_copy_to_user
-__cfi_slowpath
 __check_object_size
 __cpu_online_mask
 __kmalloc
@@ -46,6 +45,7 @@ inode_permission
 iput
 is_vmalloc_addr
 jiffies
+kasan_flag_enabled
 kern_path
 kfree
 kimage_voffset
@@ -53,6 +53,7 @@ kmalloc_caches
 kmalloc_order_trace
 kmem_cache_alloc_trace
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 kvmalloc_node

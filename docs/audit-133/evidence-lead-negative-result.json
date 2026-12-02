@@ -1,0 +1,21 @@
+{
+  "cwd": "D:\\aimod",
+  "kind": "foreground",
+  "exitCode": 0,
+  "signal": null,
+  "timedOut": false,
+  "aborted": false,
+  "timeoutMs": 120000,
+  "stdout": {
+    "text": "{\n  \"checker_sha256\": \"d8e4c769736a4c211d1af40088a7690b6f6c848ca6720ca5059826f55cb22383\",\n  \"result\": \"two gate gaps independently reproduced; controls behave as expected\",\n  \"cases\": [\n    {\n      \"case\": \"control_exact\",\n      \"gaps\": []\n    },\n    {\n      \"case\": \"unregistered_binary\",\n      \"gaps\": []\n    },\n    {\n      \"case\": \"wrong_prefix\",\n      \"gaps\": []\n    },\n    {\n      \"case\": \"control_bad_digest\",\n      \"gaps\": [\n        \"lib/fork/a.ko 与 provenance 哈希不一致\"\n      ]\n    }\n  ]\n}\n",
+    "truncated": false
+  },
+  "stderr": {
+    "text": "",
+    "truncated": false
+  },
+  "sandbox": {
+    "mode": "danger-full-access",
+    "denied": false
+  }
+}

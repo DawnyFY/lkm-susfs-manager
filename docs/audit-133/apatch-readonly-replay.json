@@ -1,0 +1,21 @@
+{
+  "cwd": "D:\\aimod",
+  "kind": "foreground",
+  "exitCode": 0,
+  "signal": null,
+  "timedOut": false,
+  "aborted": false,
+  "timeoutMs": 60000,
+  "stdout": {
+    "text": "device\r\nuid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0\r\n5.4.302-ikun-NekoMake-star-260929-qgqi+\r\nEnforcing\r\n# CONFIG_KPROBES is not set\r\nCONFIG_MODULES=y\r\n# CONFIG_MODVERSIONS is not set\r\nCONFIG_KSU=y\r\nCONFIG_KSU_SUSFS=y\r\nabsent /proc/susfs_path\r\nabsent /proc/susfs_hide_mounts\r\nabsent /proc/susfs_map\r\nabsent /proc/susfs_avc_spoof\r\nabsent /sys/module/susfs_guard_lkm\r\nabsent /sys/module/susfs\r\nabsent /data/adb/modules/susfs_allinone\r\nquery version\r\nv2.1.0\r\nquery_rc=0\r\nquery variant\r\nGKI\r\nquery_rc=0\r\nquery enabled_features\r\nCONFIG_KSU_SUSFS_SUS_PATH\r\nCONFIG_KSU_SUSFS_SUS_MOUNT\r\nCONFIG_KSU_SUSFS_SUS_KSTAT\r\nCONFIG_KSU_SUSFS_SPOOF_UNAME\r\nCONFIG_KSU_SUSFS_ENABLE_LOG\r\nCONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\r\nCONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\r\nCONFIG_KSU_SUSFS_OPEN_REDIRECT\r\nCONFIG_KSU_SUSFS_SUS_MAP\r\n\r\nquery_rc=0\r\n",
+    "truncated": false
+  },
+  "stderr": {
+    "text": "",
+    "truncated": false
+  },
+  "sandbox": {
+    "mode": "danger-full-access",
+    "denied": false
+  }
+}

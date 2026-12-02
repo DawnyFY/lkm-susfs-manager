@@ -19,9 +19,6 @@ echo "[i] root: $(root_family)"
 # 加载前校验：文件被改过就不注入内核
 _cf_gate || { echo "[!] 模块文件与发布包不一致，拒绝加载"; exit 1; }
 
-# 1.3.3：崩溃自愈守卫 —— 加载前先计数并落盘；成功才清零，连续失败自动禁用
-load_guard_begin || exit 0
-
 # 尽早记录真实内核：此处一定还没被本模块伪装过
 save_real_uname
 
@@ -115,7 +112,7 @@ if ! lock_acquire "$STATE/load.lock" 300; then
     echo "[!] 另一个 load 正在运行，跳过本次"
     exit 1
 fi
-trap 'lock_release "$STATE/load.lock"' EXIT
+trap 'rm -f "$STATE/loading"; lock_release "$STATE/load.lock"' EXIT
 
 # 选择可用的 ksu_susfs：优先管理器自带的，缺失时用模块内置备份（不写盘）
 BIN=$(ensure_susfs_bin)
@@ -242,7 +239,11 @@ if [ -z "$KMI" ]; then
     echo "=== load skip ==="
     exit 2
 fi
-KO="$MODDIR/lib/susfs_guard_lkm-$KMI.ko"
+# 1.3.3：官方 / fork 两套 .ko，按 use_fork_lkm 选；fork 失败自动回退官方
+KO_OFFICIAL="$MODDIR/lib/susfs_guard_lkm-$KMI.ko"
+KO_FORK=$(lkm_fork_path "$KMI")
+KO=$(lkm_pick_ko "$KMI")
+[ -s "$KO_OFFICIAL" ] || fail "缺少 $KMI 的官方 LKM 文件"
 [ -s "$KO" ] || fail "缺少 $KMI 的 LKM 文件"
 
 # 内核侧限制预检：确定性不支持时直接暂停自动加载并给原因
@@ -256,6 +257,9 @@ fi
 echo "[i] 内核: $REL"
 echo "[i] 匹配: $KMI"
 echo "[i] 加载: $KO"
+load_guard_begin || exit 0
+rm -f "$STATE/lkm_source" "$STATE/lkm_source.boot"
+_source_uncertain=0
 : > "$STATE/loading"
 # 加载前符号预检：本机内核缺符号时先说出来，而不是只给 errno
 lkm_symbols_check "$KMI" || true
@@ -268,7 +272,30 @@ else
     _ins_out=$("$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
 fi
 printf '%s\n' "$_ins_out"
-rm -f "$STATE/loading"
+_SUSFS_KIND=""
+if susfs_kernel_ready; then
+    [ "$rc" = 0 ] || _source_uncertain=1
+    rc=0
+fi
+# 1.3.3：fork 版加载失败 → 自动回退官方版（只回退一次，避免来回重试）
+if [ "$rc" != "0" ] && [ "$KO" = "$KO_FORK" ] && [ -s "$KO_OFFICIAL" ]; then
+    echo "[!] fork 版 LKM 加载失败，回退官方版"
+    echo "[i] 如需继续用 fork 版，请查 device 侧 dmesg 与 docs/FORK.md 的兼容性说明"
+    load_guard_begin || exit 1
+    KO="$KO_OFFICIAL"
+    echo "[i] 加载: $KO"
+    if command -v timeout >/dev/null 2>&1; then
+        _ins_out=$(timeout -k 3 12 "$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
+    else
+        _ins_out=$("$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
+    fi
+    printf '%s\n' "$_ins_out"
+    _SUSFS_KIND=""
+    if susfs_kernel_ready; then
+        [ "$rc" = 0 ] || _source_uncertain=1
+        rc=0
+    fi
+fi
 if [ "$rc" != "0" ]; then
     # 精确取 errno 数字再比较：子串匹配 "errno 1" 会把 10/11/12/13/14/17/19 全误判成 EPERM
     # （EEXIST=17 就是常见的一种：模块已在，重新加载被拒）（audit-legacy2 MAJ-1）
@@ -302,12 +329,18 @@ if [ "$rc" != "0" ]; then
             [ -n "$_ksud" ] || _ksud=$(command -v ksud 2>/dev/null)
             if [ -n "$_ksud" ]; then
                 echo "[i] kallsyms 地址不可读，回退 KernelSU ksud insmod（内核侧符号解析）"
+                load_guard_begin || exit 1
                 if command -v timeout >/dev/null 2>&1; then
                     _ins2=$(timeout 12 "$_ksud" insmod "$KO" expose_proc=1 2>&1); rc2=$?
                 else
                     _ins2=$("$_ksud" insmod "$KO" expose_proc=1 2>&1); rc2=$?
                 fi
                 printf '%s\n' "$_ins2"
+                _SUSFS_KIND=""
+                if susfs_kernel_ready; then
+                    [ "$rc2" = 0 ] || _source_uncertain=1
+                    rc2=0
+                fi
                 if [ "$rc2" = "0" ]; then
                     echo "[i] KernelSU ksud insmod 加载成功"
                     rc=0
@@ -328,6 +361,12 @@ if [ "$rc" != "0" ]; then
         fail "$(susfs_hint insmod)（errno ${_ins_errno:-?}${_dl_hint:+ · $_dl_hint}）(rc=$rc)"
     fi
 fi
+
+_actual_source=official
+[ "$KO_FORK" = "$KO" ] && _actual_source=fork
+[ "$_source_uncertain" = 0 ] || _actual_source=unknown
+printf '%s\n' "$_actual_source" > "$STATE/lkm_source"
+cat /proc/sys/kernel/random/boot_id > "$STATE/lkm_source.boot"
 
 NODE_ONLY=0
 if BIN=$(select_susfs_bin); then

@@ -49,7 +49,7 @@ conf_hash() { cksum "$CONF" 2>/dev/null | awk '{print $1 "-" $2}'; }
 count_matched() {
     _cm_cache="$STATE/pid_guard.matched"
     if [ -s "$_cm_cache" ]; then
-        read -r _cm_n _cm_ts < "$_cm_cache" 2>/dev/null
+        read -r _cm_n _cm_ts  2>/dev/null < "$_cm_cache"
         case "$_cm_n$_cm_ts" in
             ''|*[!0-9]*) ;;
             *)

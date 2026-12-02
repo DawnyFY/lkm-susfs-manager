@@ -2,7 +2,6 @@ ___ratelimit
 __arch_clear_user
 __arch_copy_from_user
 __arch_copy_to_user
-__cfi_slowpath_diag
 __check_object_size
 __cpu_online_mask
 __find_vma
@@ -17,8 +16,8 @@ __rcu_read_lock
 __rcu_read_unlock
 __set_fixmap
 __stack_chk_fail
-__ubsan_handle_cfi_check_fail_abort
 __wake_up
+__warn_printk
 _printk
 _raw_spin_lock
 _raw_spin_lock_irqsave
@@ -26,7 +25,6 @@ _raw_spin_unlock
 _raw_spin_unlock_irqrestore
 arm64_const_caps_ready
 arm64_use_ng_mappings
-bcmp
 cancel_delayed_work_sync
 copy_from_kernel_nofault
 copy_to_kernel_nofault
@@ -50,17 +48,20 @@ inode_permission
 iput
 is_vmalloc_addr
 jiffies
+kasan_flag_enabled
 kern_path
 kfree
 kmalloc_caches
 kmalloc_order_trace
 kmem_cache_alloc_trace
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 kvmalloc_node
 mem_section
 memchr
+memcmp
 memcpy
 memmove
 memset

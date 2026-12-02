@@ -222,3 +222,14 @@ echo clear               > /proc/susfs_path     # 清掉所有**普通**规则
 ```sh
 ksu_susfs add_open_redirect <target> <redirected> <uid_scheme>   # uid_scheme: 0..4
 ```
+
+## 属性区重写（fork LKM 的 `spoof_prop` 层）
+
+| 接口 | 权限 | 内容 |
+|---|---|---|
+| `/sys/module/susfs_guard_lkm/parameters/prop_spoof` | 0600 | 写 `1` 立即按目标值文件重新应用；读回 1/0 表示最近一次是否有记录被改写 |
+| `/sys/module/susfs_guard_lkm/parameters/prop_spoof_status` | 0444 | `records=<n>`：最近一次应用改写的属性记录数 |
+
+目标值文件：`config/prop_spoof.conf`（`key = value`，缺键 fail-open）。
+与 `kernel_bl_hide` 的分工：后者管 `/proc/cmdline`、`/proc/bootconfig`、`/proc/device-tree`，
+本层管 `/dev/__properties__/*` 的页缓存。两层的开关互相独立。

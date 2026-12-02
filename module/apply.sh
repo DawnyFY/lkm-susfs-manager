@@ -64,7 +64,7 @@ if [ "$_lk_ok" = "0" ]; then
 fi
 if [ "$_lk_ok" = "0" ]; then
     _lk_info=""
-    read -r _lk_info < "$STATE/apply.lock/pid" 2>/dev/null
+    read -r _lk_info  2>/dev/null < "$STATE/apply.lock/pid"
     echo "[!] 另一个 apply 正在运行（持有者: ${_lk_info:-未知}），跳过本次"
     echo "[i] 若持续出现，说明上次 apply 被中断；锁会在 3 分钟后自动失效，或重启后立即释放"
     # 不覆盖已有 apply_result，避免并发时状态在 success/skipped 之间闪变
@@ -78,6 +78,7 @@ ensure_skip_hide_file
 cfg_ensure
 cfg_load
 cfg_ensure_missing_keys
+cfg_purge_reserved locked || { echo "[!] config migration failed"; exit 1; }
 # 配置不能改变这些路径：否则可借 MODDIR/STATE 加载任意脚本或写入任意位置
 MODDIR=/data/adb/modules/susfs_allinone
 CONFIG=$MODDIR/config
@@ -90,6 +91,7 @@ hide_compat_matrix=${hide_compat_matrix:-0}
 hide_revanced=${hide_revanced:-0}
 hide_custom_rom=${hide_custom_rom:-0}
 hide_ksu_loop=${hide_ksu_loop:-0}
+use_fork_lkm=${use_fork_lkm:-0}
 fake_cmdline=${fake_cmdline:-0}
 fake_cmdline_value=${fake_cmdline_value:-}
 force_kmi=${force_kmi:-}
@@ -701,6 +703,15 @@ if [ "$fake_cmdline" = "1" ] && [ -n "$fake_cmdline_value" ]; then
     else
         echo "[i] 内核未启用 SPOOF_CMDLINE_OR_BOOTCONFIG，跳过 cmdline 伪装"
     fi
+fi
+
+if ! apply_kernel_bl_hide; then
+    _rule_fails=$((_rule_fails + 1))
+fi
+
+# The proc view cannot reach the property areas; this layer rewrites their page cache instead.
+if ! apply_prop_spoof; then
+    _rule_fails=$((_rule_fails + 1))
 fi
 
 # 6. sus_mount

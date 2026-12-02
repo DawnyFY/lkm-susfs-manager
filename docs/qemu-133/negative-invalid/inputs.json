@@ -1,0 +1,37 @@
+{
+  "image": {
+    "path": "/root/kb/trees/x-android13-5.15/arch/arm64/boot/Image",
+    "size": 36133376,
+    "sha256": "fbbb79df0f63b31d7b3a9385492726217109fd11720a24914a24a340ecbaf90c"
+  },
+  "module": {
+    "path": "/root/kb/qemu-fix/invalid.ko",
+    "size": 18,
+    "sha256": "79f51eeb5a2f480c46910b50784ae987ce04b22c8ba1bc9811cd165d65f5be8f"
+  },
+  "loader": {
+    "path": "/root/kb/qemu-fix/loader",
+    "size": 68136,
+    "sha256": "5b539758471c909ab46e348455f0d553fa4716a549869619e0f053d2d3cd4ffd"
+  },
+  "init": {
+    "path": "/root/kb/qemu-fix/negative-invalid/run.d4Z6MS/root/init",
+    "size": 704144,
+    "sha256": "5fb71f558c6054d02e22e52f1b263c07c48dc56bd34a78e3cb3ad0c4b7805cf1"
+  },
+  "init_source": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/init.c",
+    "size": 4395,
+    "sha256": "862e617b58ac31a5bb60e68f7ea6de3aba2db38e021d0003cd19ae7e38018dfb"
+  },
+  "runner": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/run.sh",
+    "size": 2420,
+    "sha256": "93122eb7983f770ce24277b10daa8bdf5a5f43bcb8e10a626e35d7b8bb19f0d4"
+  },
+  "verifier": {
+    "path": "/mnt/d/aimod/ksu-audit/release-repo/tools/qemu/verify_log.py",
+    "size": 1291,
+    "sha256": "d4f96e363f025da19e83e5e5375ec5b0a45d90cd4dc7cd3c3ed143bdf0e8c0a2"
+  }
+}

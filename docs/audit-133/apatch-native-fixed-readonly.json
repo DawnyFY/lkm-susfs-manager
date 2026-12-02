@@ -1,0 +1,27 @@
+{
+  "serial": "8f1005ac",
+  "common_sha256": "bb3096a28a3e8a613ba25dbf326c476cae5cc31930f129703f06517f5c39520d",
+  "script_sha256": "f40c9a573bf9f473e8ddb953c34e4a971460951060ccec5696c3dd156ee3604d",
+  "scope": "Unmodified production detection functions; helper path pinned; no module installation/configuration/writes",
+  "result": {
+    "cwd": "D:\\aimod",
+    "kind": "foreground",
+    "exitCode": 0,
+    "signal": null,
+    "timedOut": false,
+    "aborted": false,
+    "timeoutMs": 60000,
+    "stdout": {
+      "text": "backend=builtin\r\nready=1\r\n",
+      "truncated": false
+    },
+    "stderr": {
+      "text": "",
+      "truncated": false
+    },
+    "sandbox": {
+      "mode": "danger-full-access",
+      "denied": false
+    }
+  }
+}

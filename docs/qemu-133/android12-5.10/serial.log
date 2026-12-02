@@ -1,0 +1,77 @@
+[    0.000000][    T0] Linux version 5.10.272 (root@DESKTOP-Q55Q497) (aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #1 SMP PREEMPT Sun Nov 29 01:02:06 CST 2026
+[    0.000000][    T0] random: crng init done
+[    0.000000][    T0] KVM is not available. Ignoring kvm-arm.mode
+[    0.000000][    T0] CPU features: SYS_ID_AA64MMFR1_EL1[11:8]: already set to 0
+[    0.000000][    T0] Kernel command line: stack_depot_disable=on kasan.stacktrace=off kvm-arm.mode=protected cgroup_disable=pressure cgroup.memory=nokmem console=ttyAMA0 rdinit=/init loglevel=6 panic=1
+[    0.021816][    T1] /cpus/cpu-map: empty cluster
+[    0.144468][    T1] Registered cp15_barrier emulation handler
+[    0.144624][    T1] Registered setend emulation handler
+[    0.172258][   T28] audit: type=2000 audit(0.164:1): state=initialized audit_enabled=0 res=1
+[    0.245920][    T1] SCSI subsystem initialized
+[    0.333054][    T1] VFS: Disk quotas dquot_6.6.0
+[    0.386275][    T1] Initialise system trusted keyrings
+[    0.422040][    T1] Key type asymmetric registered
+[    0.422241][    T1] Asymmetric key parser 'x509' registered
+[    0.436361][   T18] cacheinfo: Unable to detect cache hierarchy for CPU 0
+[    0.538557][    T1] Loading compiled-in X.509 certificates
+[    0.539181][    T1] Key type .fscrypt registered
+[    0.539273][    T1] Key type fscrypt-provisioning registered
+[    0.542151][    T1] 
+[    0.542239][    T1] ********************************************************************
+[    0.542317][    T1] **     NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE           **
+[    0.542392][    T1] **                                                                **
+[    0.542466][    T1] **  WRITEABLE clk DebugFS SUPPORT HAS BEEN ENABLED IN THIS KERNEL **
+[    0.542539][    T1] **                                                                **
+[    0.542613][    T1] ** This means that this kernel is built to expose clk operations  **
+[    0.542689][    T1] ** such as parent or rate setting, enabling, disabling, etc.      **
+[    0.542762][    T1] ** to userspace, which may compromise security on your system.    **
+[    0.542835][    T1] **                                                                **
+[    0.542908][    T1] ** If you see this message and you are not debugging the          **
+[    0.542981][    T1] ** kernel, report this immediately to your vendor!                **
+[    0.543054][    T1] **                                                                **
+[    0.543184][    T1] **     NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE           **
+[    0.543271][    T1] ********************************************************************
+QEMU_TEST PASS mounts
+susfs_insmod: image /mod.ko (581592 bytes)
+susfs_insmod: undefined symbols: 122
+susfs_insmod: resolved 122/122; unresolved 0
+susfs_insmod: init_module(581592 bytes, 122 symbols absolutized, params "expose_proc=1")
+[    0.927291][  T116] susfs_guard_lkm: no symbol version for module_layout
+[    0.927507][  T116] susfs_guard_lkm: loading out-of-tree module taints kernel.
+[    1.669753][  T116] susfs_guard_lkm: susfs_guard_lkm: ksu_uid_should_umount is not in kallsyms - the hide gates keep the uid >= 10000 rule, so issue #34's fix (hiding follows KernelSU's exclusion list) is NOT in effect here.  A KernelSU loaded after this module needs this module reloaded to be picked up.
+[    1.716846][  T116] susfs_guard_lkm: susfs_guard_lkm: neither __ksu_is_allow_uid_for_current nor ksu_is_allow_uid_for_current is in kallsyms - the privileged-view predicate falls back to uid == 0, so a su-granted app and the manager app are NOT covered here.
+[    1.750803][  T116] sus_path: fsnotify lifetime ABI validation failed: -95
+[    1.750983][  T116] susfs_guard_lkm: sus_path: fsnotify lifetime cleanup unavailable (-95); using legacy inode holds
+[    3.454193][  T116] susfs_guard_lkm: create_gate: mkdirat takeover unavailable (parentat=ffffffdf4a722604 lookup_one=0000000000000000 done_path_create=ffffffdf4a71d4c0 vfs_mkdir=ffffffdf4a71eb74)
+[    3.467805][  T116] susfs_guard_lkm: susfs_fp: kstat/compat stat64 has no valid call landing pad (0xf00001e2) - not installed
+[    3.468040][  T116] susfs_guard_lkm: kstat: kstat/compat stat64 not installed (-225) - that entry answers the kernel's own way
+[    3.468163][  T116] susfs_guard_lkm: susfs_fp: kstat/compat lstat64 has no valid call landing pad (0xf00001e2) - not installed
+[    3.468266][  T116] susfs_guard_lkm: kstat: kstat/compat lstat64 not installed (-225) - that entry answers the kernel's own way
+[    3.468369][  T116] susfs_guard_lkm: susfs_fp: kstat/compat fstat64 has no valid call landing pad (0xf00001e2) - not installed
+[    3.468469][  T116] susfs_guard_lkm: kstat: kstat/compat fstat64 not installed (-225) - that entry answers the kernel's own way
+[    3.468697][  T116] susfs_guard_lkm: susfs_fp: kstat/compat stat has no valid call landing pad (0xf00001e2) - not installed
+[    3.468888][  T116] susfs_guard_lkm: kstat: kstat/compat stat not installed (-225) - that entry answers the kernel's own way
+[    3.469274][  T116] susfs_guard_lkm: susfs_fp: kstat/compat lstat has no valid call landing pad (0xf00001e2) - not installed
+[    3.469390][  T116] susfs_guard_lkm: kstat: kstat/compat lstat not installed (-225) - that entry answers the kernel's own way
+[    3.470527][  T116] susfs_guard_lkm: kstat: 9 of 14 entries installed (the log above names the rest)
+susfs_insmod: loaded (vermagic fixup not needed); checking /sys/module/susfs_guard_lkm
+susfs_insmod: OK: /sys/module/susfs_guard_lkm exists
+QEMU_TEST loader_rc=0
+QEMU_TEST PASS loader
+QEMU_TEST PASS module
+QEMU_TEST PASS node
+QEMU_TEST PASS fixtures
+QEMU_TEST PASS initial_absent
+QEMU_TEST PASS add_loop
+QEMU_TEST PASS pending
+QEMU_TEST PASS create_target
+QEMU_TEST PASS resolved
+QEMU_TEST PASS root_visible
+QEMU_TEST PASS app_uid
+QEMU_TEST PASS app_control
+QEMU_TEST access_rc=-1 errno=2
+QEMU_TEST PASS app_enoent
+QEMU_TEST PASS app_dirent_hidden
+QEMU_TEST PASS app_child
+QEMU_TEST RESULT=PASS
+[    5.822070][    T1] reboot: Power down

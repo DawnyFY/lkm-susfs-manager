@@ -1,0 +1,16 @@
+[
+  {
+    "name": "qemu-host",
+    "exit": 0,
+    "tests": 21
+  },
+  {
+    "name": "license-host",
+    "exit": 0,
+    "tests": 20
+  },
+  {
+    "name": "bl-evidence",
+    "exit": 0
+  }
+]

@@ -1,0 +1,82 @@
+[
+  {
+    "kmi": "android12-5.10",
+    "module_sha256": "22b0d4235fb9e97b45b2a5a7f6a9ca280c1816dacea5c0da4e9c7e30ac5564f4",
+    "module_bytes": 581592,
+    "run": "/root/kb/qemu-fix/matrix-android12-5.10/run.LxRC6n",
+    "build": "/root/kb/qemu-fix/artifacts/build-android12-5.10.VkJAez",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "71a7a55902ade8cf1a86a7e520acc9577960520e23c9db1b440812e5f9ebbfc9"
+  },
+  {
+    "kmi": "android13-5.10",
+    "module_sha256": "2dff93cbc789a5e56a0670bd9c2434438d7fbbb6ab2c53bcbfb4cd710247ca10",
+    "module_bytes": 722656,
+    "run": "/root/kb/qemu-fix/matrix-android13-5.10/run.w7iTvW",
+    "build": "/root/kb/qemu-fix/artifacts/build-android13-5.10.d11lf8",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "c63ae9e45b3fbfde8039a4adca879ea619ff7c1f892a46d87ad414beaba23dad"
+  },
+  {
+    "kmi": "android13-5.15",
+    "module_sha256": "23a3fdb8522d22186d1b9fdb77a29636ae823e3bd37e51fc0e5ff39b46f77fe4",
+    "module_bytes": 777680,
+    "run": "/root/kb/qemu-fix/matrix-android13-5.15/run.MFQ4kB",
+    "build": "/root/kb/qemu-fix/artifacts/build-android13-5.15.QrLpyE",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "fbbb79df0f63b31d7b3a9385492726217109fd11720a24914a24a340ecbaf90c"
+  },
+  {
+    "kmi": "android14-5.15",
+    "module_sha256": "a5c37e88b53701d7667ed43149c6eed9c9666f2f4e2971c9113a507255411531",
+    "module_bytes": 780912,
+    "run": "/root/kb/qemu-fix/matrix-android14-5.15/run.lxMtqd",
+    "build": "/root/kb/qemu-fix/artifacts/build-android14-5.15.Ib5ztC",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "4beb4c62e6c059d33dbd62b36f20e70be71883568a00fd6cd8f0e5ce0c5f4cc6"
+  },
+  {
+    "kmi": "android14-6.1",
+    "module_sha256": "ea98d7bf04bc83d9498297539d4bf7815fd5117c7aa644ae200431aeaf1b7f78",
+    "module_bytes": 823408,
+    "run": "/root/kb/qemu-fix/matrix-android14-6.1/run.TfCqyN",
+    "build": "/root/kb/qemu-fix/artifacts/build-android14-6.1.i1cWGl",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "b24fe410d2ffce436d1594e94b9de099f6dc3b07b59eb5b3a380152aa452e79d"
+  },
+  {
+    "kmi": "android15-6.6",
+    "module_sha256": "4f34b5c9527e7b84b1b4d431bde782e3d89ae12843321007d08298e26fcf31ca",
+    "module_bytes": 787328,
+    "run": "/root/kb/qemu-fix/matrix-android15-6.6/run.oZ0KjP",
+    "build": "/root/kb/qemu-fix/artifacts/build-android15-6.6.JMDDWN",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "c75499687377530616f447aaae282141ba5c06aacc6e10c3a3571e97aca14742"
+  },
+  {
+    "kmi": "android16-6.12",
+    "module_sha256": "96ec5564fb3a52b11f5134a792c93bd1946e5e44689b30f6f6cb32dd2c0c6b74",
+    "module_bytes": 794848,
+    "run": "/root/kb/qemu-fix/matrix-android16-6.12/run.ICLKs9",
+    "build": "/root/kb/qemu-fix/artifacts/build-android16-6.12.sZZUwa",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "52280c639711de8e4d5002b3a7ab2bfad3bf7502de63bdd4326fd78ef3a50990"
+  },
+  {
+    "kmi": "android17-6.18",
+    "module_sha256": "fd1243cac73785d6beb59e9f67186914b78bd0e7734c78644531ffd260afa0bb",
+    "module_bytes": 811232,
+    "run": "/root/kb/qemu-fix/matrix-android17-6.18/run.jYKZ4c",
+    "build": "/root/kb/qemu-fix/artifacts/build-android17-6.18.TtBBPB",
+    "result": "PASS",
+    "assertions": 16,
+    "image_sha256": "e501fc680d01fd5c9d8c43948829fce369b8fed87c6f2e50047b2904a5e05c80"
+  }
+]
