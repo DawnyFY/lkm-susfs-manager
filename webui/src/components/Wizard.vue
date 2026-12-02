@@ -91,23 +91,30 @@ async function writeConfig(): Promise<void> {
 
 /** 保存并应用：只包一层 withBusy */
 async function applyNow(): Promise<void> {
-  await withBusy(async () => {
-    try {
-      await writeConfig();
-      // 匿名统计走独立入口：ctl.sh set_stats 会写 config 并撤销本地 token（M2）
+  if (busy.value) return;
+  busy.value = true;
+  err.value = "";
+  try {
+    await withBusy(async () => {
       try {
-        await setStats(statsOn.value);
+        await writeConfig();
+        // 匿名统计走独立入口：ctl.sh set_stats 会写 config 并撤销本地 token（M2）
+        try {
+          await setStats(statsOn.value);
+        } catch (e) {
+          err.value = (e as Error).message;
+        }
+        await refreshStatus();
+        step.value = STEP_TOTAL - 1;
+        setBanner("ok", t("wizard.done.body", { n: state.status.rules || "0" }));
       } catch (e) {
         err.value = (e as Error).message;
+        setBanner("err", err.value);
       }
-      await refreshStatus();
-      step.value = STEP_TOTAL - 1;
-      setBanner("ok", t("wizard.done.body", { n: state.status.rules || "0" }));
-    } catch (e) {
-      err.value = (e as Error).message;
-      setBanner("err", err.value);
-    }
-  });
+    });
+  } finally {
+    busy.value = false;
+  }
 }
 
 onMounted(async () => {

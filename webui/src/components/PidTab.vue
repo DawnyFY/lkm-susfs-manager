@@ -60,7 +60,10 @@ async function doSave(): Promise<void> {
       // 写入前由 pid_guard_ctl.sh 校验：非法值返回 rejected:，旧配置不会被覆盖
       const out = await pgSave(text);
       if (!out.includes("saved")) throw new Error(out.trim() || "save failed");
-      await pgReload();
+      const result = await pgReload();
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || result.stdout.trim() || t("status.command_failed", { code: result.code }));
+      }
       {
         const { status } = await getPidBundle();
         mergeStatus(status);

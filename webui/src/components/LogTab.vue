@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { clearLog, exportLog, getLogs } from "../api";
 import { t } from "../i18n";
 import { runSerial, setBanner, state, withBusy } from "../store";
@@ -10,12 +10,10 @@ const ready = ref(false);
 
 const err = ref("");
 
-async function load(): Promise<void> {
+async function readLogs(): Promise<void> {
   err.value = "";
   try {
-    await runSerial(async () => {
-      text.value = await getLogs();
-    });
+    text.value = await getLogs();
   } catch (e) {
     err.value = (e as Error).message;
     setBanner("err", err.value);
@@ -24,12 +22,19 @@ async function load(): Promise<void> {
   }
 }
 
+async function load(): Promise<void> {
+  await runSerial(readLogs);
+}
+
 onMounted(load);
 
 // 清理：两段式（第一次点击变成「确认清理」，3 秒内再点才执行），
 // 避免误触把排查线索清掉；日志会轮转成 .1，不是直接删除。
 const confirmClear = ref(false);
 let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => {
+  if (confirmTimer) clearTimeout(confirmTimer);
+});
 
 async function doClear(): Promise<void> {
   if (!confirmClear.value) {
@@ -45,7 +50,7 @@ async function doClear(): Promise<void> {
       const out = (await clearLog()).trim();
       if (!out.includes("cleared=")) throw new Error(out || "clear failed");
       setBanner("ok", t("log.clear.done"), 5000);
-      await load();
+      await readLogs();
     } catch (e) {
       setBanner("err", (e as Error).message);
     }
@@ -69,7 +74,10 @@ async function doExport(): Promise<void> {
   <div class="card">
     <h2>{{ t("log.title") }}</h2>
     <div v-if="!ready" class="hint">{{ t("common.loading") }}</div>
-    <div v-else-if="err" class="hint">{{ t("common.load_failed") }}：{{ err }}</div>
+    <template v-else-if="err">
+      <div class="hint">{{ t("common.load_failed") }}：{{ err }}</div>
+      <button class="btn ghost" type="button" :disabled="state.busy" @click="load">{{ t("common.refresh") }}</button>
+    </template>
     <template v-else>
       <pre v-if="text.trim()" class="mono" style="white-space: pre-wrap; word-break: break-all; margin: 0;">{{ text }}</pre>
       <p v-else class="hint">{{ t("log.empty") }}</p>

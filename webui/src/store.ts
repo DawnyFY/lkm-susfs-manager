@@ -72,35 +72,29 @@ export function runSerial<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-// 用户主动操作（按钮）：串行 + 全局 busy 用于禁用按钮
-// 任务执行期间置位：用于识别「withBusy 里再套 withBusy」。
-// runSerial 是串行队列，内层会等外层结束 → 自己等自己 → busy 永远为 true（界面卡在"处理中"）。
-// 任务深度：>0 表示当前有任务在执行。
+// 排队中或执行中的任务数：>0 表示界面应当禁用交互按钮。
 // 用计数而不是布尔（audit M5）：布尔在「两个并发任务」时，第一个结束时就把 busy 清掉，
 // 界面会把按钮重新启用，而此时第二个任务还在跑。
-let taskDepth = 0;
+let liveTasks = 0;
 
+// 用户主动操作（按钮）：一律进串行队列，busy 覆盖「排队中 + 执行中」。
+//
+// 契约（frontend-audit 2026-12 复核）：任务体内部**不要**再调用 withBusy。
+// runSerial 是串行队列，内层会等外层结束 → 自己等自己 → busy 永远为 true（卡在"处理中"）。
+// 需要复用的内部动作写成非排队函数，例如 LogTab 的 readLogs()、ConfigTab 的 loadAll()，
+// 由事件入口负责排队。
+//
+// 旧实现用 taskDepth>0 判断「是否嵌套」，把**独立的**并发调用也当成嵌套直接执行，
+// 于是两个任务的执行区间可以重叠（实测 events=[A-start, B-start]），串行队列形同虚设。
+// 那个捷径已删：只有真正在排队才算串行，嵌套由上面的契约禁止。
 export async function withBusy<T>(fn: () => Promise<T>): Promise<T> {
-  // 嵌套调用（任务里再调 withBusy）直接执行：runSerial 是串行队列，
-  // 让内层排队会自己等自己（见 store-busy.spec.ts）
-  if (taskDepth > 0) {
-    taskDepth += 1;
-    state.busy = true;
-    try {
-      return await fn();
-    } finally {
-      taskDepth -= 1;
-      state.busy = taskDepth > 0;
-    }
-  }
-  taskDepth = 1;
+  liveTasks += 1;
   state.busy = true;
   try {
     return await runSerial(fn);
   } finally {
-    // 外层同样只递减（audit R2-3）：直接置 0 会在"两个任务真并发"时把 busy 提前清掉
-    taskDepth -= 1;
-    if (taskDepth < 0) taskDepth = 0;
-    state.busy = taskDepth > 0;
+    liveTasks -= 1;
+    if (liveTasks < 0) liveTasks = 0;
+    state.busy = liveTasks > 0;
   }
 }

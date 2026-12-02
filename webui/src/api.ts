@@ -44,26 +44,34 @@ const EMPTY_RULES = (): Record<RuleName, string> => ({
 // ctl.sh get_bundle 的输出：每行 name:b64（base64 去掉了换行）
 export function parseBundle(raw: string): { config: string; rules: Record<RuleName, string> } {
   const rules: Record<RuleName, string> = EMPTY_RULES();
+  const required = ["config", ...RULE_ORDER];
+  const seen = new Set<string>();
   let config = "";
-  for (const line of splitLines(raw)) {
+  for (const line of raw.split(/\r?\n/)) {
     const i = line.indexOf(":");
     if (i <= 0) continue;
-    const name = line.slice(0, i).trim();
-    const b64 = line.slice(i + 1).trim();
-    let text = "";
-    if (b64) {
-      try {
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
-        text = new TextDecoder().decode(bytes);
-      } catch {
-        text = "";
+    const name = line.slice(0, i);
+    if (!required.includes(name)) continue;
+    if (seen.has(name)) throw new Error(`Invalid bundle: duplicate ${name}`);
+    seen.add(name);
+    const encoded = line.slice(i + 1);
+    let text: string;
+    try {
+      if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+        throw new Error("Invalid base64");
       }
+      const bin = atob(encoded);
+      if (btoa(bin) !== encoded) throw new Error("Non-canonical base64");
+      const bytes = Uint8Array.from(bin, char => char.charCodeAt(0));
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new Error(`Invalid bundle: invalid encoding in ${name}`);
     }
     if (name === "config") config = text;
-    else if (name in rules) rules[name as RuleName] = text;
+    else rules[name as RuleName] = text;
   }
+  const missing = required.filter(name => !seen.has(name));
+  if (missing.length) throw new Error(`Invalid bundle: missing ${missing.join(", ")}`);
   return { config, rules };
 }
 
@@ -192,9 +200,18 @@ export async function pgReload(): Promise<ExecResult> {
 }
 
 export async function loadAndApply(): Promise<ExecResult> {
-  // 「加载并应用」= 先 load 再 apply；load 的失败不回滚，交给 apply 的结果表达
-  await execCode(`${CTL} load`);
-  return execCode(`${CTL} apply`);
+  // ctl load already applies rules and returns the apply result.
+  return execCode(`${CTL} load`);
+}
+
+export async function resumeAutoload(): Promise<ExecResult> {
+  return execCode(`${CTL} resume_autoload`);
+}
+
+export type DiagnosticCommand = "loadstatus" | "doctor" | "compat";
+export async function getDiagnostic(command: DiagnosticCommand): Promise<ExecResult> {
+  if (!["loadstatus", "doctor", "compat"].includes(command)) throw new Error("Unknown diagnostic command");
+  return execCode(`${CTL} ${command}`);
 }
 
 export interface Announcement {
@@ -246,4 +263,38 @@ export async function getAnnouncement(): Promise<Announcement | null> {
   } catch {
     return ANNOUNCE_FALLBACK;
   }
+}
+
+// --- 属性区重写（spoof_prop 层） -------------------------------------------------
+// 目标值文件决定"改成什么"，config.ini 里的 prop_spoof 决定"要不要改"。
+// 后端在 prop_spoof=1 时写入参数会顺带重新应用，所以这里不需要再调 apply。
+
+export type PropSpoofBundle = {
+  requested: string;
+  supported: string;
+  records: string;
+  targets_present: string;
+};
+
+export async function getPropSpoofBundle(): Promise<PropSpoofBundle> {
+  const kv = parseKV(await exec(`${CTL} prop_spoof_bundle`));
+  return {
+    requested: kv.requested ?? "0",
+    supported: kv.supported ?? "0",
+    records: kv.records ?? "0",
+    targets_present: kv.targets_present ?? "0",
+  };
+}
+
+// 保存配置后立即让两个内核开关生效；整轮 apply 会重建全部规则，这里只需要写参数。
+export async function applyKernelSwitches(): Promise<ExecResult> {
+  return execCode(`${CTL} switches_apply`);
+}
+
+export async function getPropTargets(): Promise<string> {
+  return await exec(`${CTL} prop_targets_get`);
+}
+
+export async function setPropTargets(text: string): Promise<ExecResult> {
+  return execCode(`${CTL} prop_targets_set '${b64Encode(text)}'`);
 }

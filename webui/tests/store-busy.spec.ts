@@ -1,31 +1,67 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// withBusy 的回归：嵌套调用不能自锁。
-// 曾经的 bug：向导的「保存并应用」在 withBusy 里又调了一个包着 withBusy 的函数，
-// runSerial 是串行队列 → 内层等外层 → 自己等自己 → busy 永远 true（界面卡在"处理中"）。
+// withBusy / runSerial 的串行契约回归。
+//
+// 两代历史 bug：
+//   1) busy 时直接 return → 切页签的加载被悄悄丢掉，组件停在「读取中…」。
+//   2) 用 taskDepth>0 判断嵌套 → 独立的并发任务被当成嵌套**直接执行**，
+//      两个任务的执行区间重叠（实测 events=[A-start, B-start]），串行队列失效。
+// 现契约：事件入口一律进串行队列；任务体内部不得再调 withBusy（需要复用就写非排队函数）。
 import { describe, expect, it } from "vitest";
-import { state, withBusy } from "../src/store";
+import { runSerial, state, withBusy } from "../src/store";
 
-describe("withBusy", () => {
-  it("嵌套调用会直接执行，不会自锁", async () => {
-    let inner = false;
-    const out = await withBusy(async () => {
-      const v = await withBusy(async () => {
-        inner = true;
-        return 42;
-      });
-      return v + 1;
+// 只让微任务跑完，不用 sleep 做时序证明
+async function flush(): Promise<void> {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+}
+
+describe("withBusy 串行契约", () => {
+  it("并发调用严格串行，执行区间不重叠", async () => {
+    const calls: string[] = [];
+    let releaseA: () => void = () => {};
+    const gateA = new Promise<void>((r) => (releaseA = r));
+
+    const p1 = withBusy(async () => {
+      calls.push("A-start");
+      await gateA;
+      calls.push("A-end");
     });
-    expect(inner).toBe(true);
-    expect(out).toBe(43);
+    const p2 = withBusy(async () => {
+      calls.push("B-start");
+      calls.push("B-end");
+    });
+
+    await flush();
+    // 旧实现这里 B-start 已经和 A 并发了
+    expect(calls).toEqual(["A-start"]);
+    expect(state.busy).toBe(true);
+
+    releaseA();
+    await Promise.all([p1, p2]);
+
+    expect(calls).toEqual(["A-start", "A-end", "B-start", "B-end"]);
     expect(state.busy).toBe(false);
   });
 
-  it("任务抛错后 busy 仍复位", async () => {
-    await expect(
-      withBusy(async () => {
-        throw new Error("boom");
-      }),
-    ).rejects.toThrow("boom");
+  it("排队中 busy 保持 true，不会在第一个任务结束时提前复位（audit M5）", async () => {
+    let releaseFirst: () => void = () => {};
+    const gate = new Promise<void>((r) => (releaseFirst = r));
+
+    const p1 = withBusy(async () => {
+      await gate;
+    });
+    const p2 = withBusy(async () => {
+      expect(state.busy).toBe(true);
+    });
+
+    await flush();
+    expect(state.busy).toBe(true);
+
+    releaseFirst();
+    await p1;
+    // p1 已结束，p2 还在排队/执行
+    expect(state.busy).toBe(true);
+
+    await p2;
     expect(state.busy).toBe(false);
   });
 
@@ -38,44 +74,43 @@ describe("withBusy", () => {
     expect(state.busy).toBe(false);
   });
 
-  it("两个并发任务时 busy 不能提前复位（audit M5）", async () => {
-    let releaseFirst: () => void = () => {};
-    const firstDone = new Promise<void>((r) => (releaseFirst = r));
-    let secondSawBusy = false;
-
-    const p1 = withBusy(async () => {
-      await firstDone;
+  it("任务抛错不阻塞后续任务，busy 复位", async () => {
+    const calls: string[] = [];
+    const bad = withBusy(async () => {
+      calls.push("bad");
+      throw new Error("boom");
     });
-    // 第二个任务在第一个还挂着时启动
-    const p2 = withBusy(async () => {
-      secondSawBusy = state.busy;
+    const good = withBusy(async () => {
+      calls.push("good");
     });
 
-    await p2;
-    // p2 结束时 p1 仍在跑，busy 必须还是 true
-    expect(secondSawBusy).toBe(true);
-    expect(state.busy).toBe(true);
+    await expect(bad).rejects.toThrow("boom");
+    await good;
 
-    releaseFirst();
-    await p1;
+    expect(calls).toEqual(["bad", "good"]);
     expect(state.busy).toBe(false);
   });
 
-  it("先起的任务先结束时 busy 仍必须为 true（audit R2-3 的顺序）", async () => {
-    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  it("runSerial 与 withBusy 共用一条队列，保持提交顺序", async () => {
+    const calls: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
 
-    const p1 = withBusy(async () => {
-      await sleep(20);
+    const a = runSerial(async () => {
+      calls.push("serial-start");
+      await gate;
+      calls.push("serial-end");
     });
-    const p2 = withBusy(async () => {
-      await sleep(60);
+    const b = withBusy(async () => {
+      calls.push("busy");
     });
 
-    await p1;
-    // p1 已结束但 p2 还在跑：旧实现（外层 finally 直接置 0）这里会变 false
-    expect(state.busy).toBe(true);
+    await flush();
+    expect(calls).toEqual(["serial-start"]);
 
-    await p2;
+    release();
+    await Promise.all([a, b]);
+    expect(calls).toEqual(["serial-start", "serial-end", "busy"]);
     expect(state.busy).toBe(false);
   });
 });

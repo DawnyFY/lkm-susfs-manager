@@ -15,13 +15,49 @@ import {
 } from "../api";
 import { t } from "../i18n";
 import { countRules, getIni, setIni } from "../ini";
+import { applyRules, getPropTargets, setPropTargets } from "../api";
 import { refreshStatus, runSerial, setBanner, state, withBusy } from "../store";
 import Sheet from "./Sheet.vue";
+
+const propOpen = ref(false);
+const propText = ref("");
+const propHint = ref("");
+
+async function openPropTargets(): Promise<void> {
+  await withBusy(async () => {
+    try {
+      propText.value = await getPropTargets();
+      propHint.value = "";
+      propOpen.value = true;
+    } catch (e) {
+      setBanner("err", (e as Error).message);
+    }
+  });
+}
+
+async function savePropTargets(): Promise<void> {
+  await withBusy(async () => {
+    try {
+      const r = await setPropTargets(propText.value);
+      if (r.code !== 0) throw new Error((r.stdout || r.stderr || "save failed").trim());
+      propHint.value = (r.stdout || "").trim();
+      propOpen.value = false;
+      setBanner("ok", t("config.prop.saved"));
+      await refreshStatus();
+    } catch (e) {
+      propHint.value = (e as Error).message;
+    }
+  });
+}
 
 const BOOL_KEYS = [
   "auto_load",
   "hide_sus_mnts",
   "avc_spoof",
+  "use_fork_lkm",
+  "kernel_bl_hide",
+  "prop_spoof",
+  "susfs_log",
   "auto_try_umount",
   "skip_detection_paths",
 ] as const;
@@ -82,8 +118,8 @@ async function loadAll(): Promise<void> {
   const bundle = await getBundle();
   const text = bundle.config;
   raws.config = text;
-  for (const k of [...BOOL_KEYS, ...PATH_KEYS, "replace_rules", "fake_cmdline", "fake_cmdline_value", "force_kmi", "spoof_uname", "spoof_uname_release", "spoof_uname_version", "hide_vendor_sepolicy", "vold_isolation"]) {
-    cfg[k] = getIni(text, k, k === "replace_rules" ? "0" : "");
+  for (const k of [...BOOL_KEYS, ...PATH_KEYS, "watchdog_minutes", "manager_name", "replace_rules", "fake_cmdline", "fake_cmdline_value", "force_kmi", "spoof_uname", "spoof_uname_release", "spoof_uname_version", "hide_vendor_sepolicy", "vold_isolation"]) {
+    cfg[k] = getIni(text, k, ["replace_rules", "watchdog_minutes"].includes(k) ? "0" : "");
   }
   for (const name of RULE_ORDER) {
     rules[name] = bundle.rules[name] ?? "";
@@ -114,7 +150,15 @@ function retry(): void {
 }
 
 function buildConfig(): string {
+  const watchdog = (cfg.watchdog_minutes || "").trim();
+  if (!/^\d+$/.test(watchdog) || !Number.isSafeInteger(Number(watchdog))) {
+    throw new Error(t("config.watchdog.invalid"));
+  }
+  const manager = (cfg.manager_name || "").trim();
+  if (/\s/.test(manager) || [...manager].some(char => "#\"'\\`$;&|<>(){}!?~*[]".includes(char))) throw new Error(t("config.manager.invalid"));
   let out = raws.config;
+  out = setIni(out, "watchdog_minutes", String(Number(watchdog)));
+  out = setIni(out, "manager_name", manager);
   for (const k of BOOL_KEYS) out = setIni(out, k, isOn(k) ? "1" : "0");
   for (const k of PATH_KEYS) out = setIni(out, k, isOn(k) ? "1" : "0");
   out = setIni(out, "replace_rules", cfg.replace_rules || "0");
@@ -132,12 +176,22 @@ function buildConfig(): string {
   return out;
 }
 
+// 保存后立刻把两个内核开关写到参数节点：以前要再跑一趟状态页的「应用」才生效，
+// 用户容易以为开关坏了。这两个开关只是写一个字节，代价可以忽略。
+const switchNotice = ref("");
+
 async function doSave(): Promise<void> {
   await withBusy(async () => {
     try {
       const out = await saveBundle(buildConfig(), rules);
       if (!out.includes("saved")) throw new Error(out.trim() || "save failed");
-      setBanner("ok", t("msg.saved"));
+      // 按钮写的是「保存并应用」：保存之后必须真的应用，否则开关只是改了 ini。
+      const r = await applyRules();
+      const detail = (r.stdout || r.stderr || "").trim();
+      switchNotice.value = detail;
+      if (r.code === 0) setBanner("ok", t("msg.applied"));
+      else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("status.apply_failures", { count: "-" }));
+      else setBanner("err", t("msg.apply_failed", { e: detail || String(r.code) }));
       await refreshStatus();
     } catch (e) {
       setBanner("err", t("msg.save_failed", { e: (e as Error).message }));
@@ -285,6 +339,16 @@ async function doReset(): Promise<void> {
           <span class="switch"><input type="checkbox" :checked="isOn('skip_detection_paths')" @change="setOn('skip_detection_paths', ($event.target as HTMLInputElement).checked)" /><i /></span>
         </label>
         <div class="field">
+          <label for="watchdog-minutes">{{ t("config.watchdog_minutes") }}</label>
+          <input id="watchdog-minutes" v-model="cfg.watchdog_minutes" type="text" inputmode="numeric" aria-describedby="watchdog-hint" />
+          <p id="watchdog-hint" class="hint">{{ t("config.watchdog.hint") }}</p>
+        </div>
+        <label class="row">
+          <span>{{ t("config.susfs_log") }}</span>
+          <span class="switch"><input data-testid="susfs_log" type="checkbox" :checked="isOn('susfs_log')" @change="setOn('susfs_log', ($event.target as HTMLInputElement).checked)" /><i /></span>
+        </label>
+        <p class="hint">{{ t("config.susfs_log.hint") }}</p>
+        <div class="field">
           <label>{{ t("config.replace_rules") }}</label>
           <select v-model="cfg.replace_rules">
             <option value="0">{{ t("config.replace_rules.0") }}</option>
@@ -327,6 +391,43 @@ async function doReset(): Promise<void> {
 
       <div class="card">
         <h2>{{ t("config.kernel") }}</h2>
+        <label class="row">
+          <span>{{ t("config.use_fork_lkm") }}</span>
+          <span class="switch"><input data-testid="use_fork_lkm" type="checkbox" :checked="isOn('use_fork_lkm')" @change="setOn('use_fork_lkm', ($event.target as HTMLInputElement).checked)" /><i /></span>
+        </label>
+        <p class="hint">{{ t("config.fork.hint") }}</p>
+        <label class="row">
+          <span>{{ t("config.kernel_bl_hide") }}</span>
+          <span class="switch"><input data-testid="kernel_bl_hide" type="checkbox" :checked="isOn('kernel_bl_hide')" @change="setOn('kernel_bl_hide', ($event.target as HTMLInputElement).checked)" /><i /></span>
+        </label>
+        <p class="hint">{{ t("config.bl.hint") }}</p>
+        <p class="hint" data-testid="bl-live">{{ t("config.switch.live") }}: {{ state.status.kernel_bl_hide_status || t("status.unknown") }}</p>
+        <label class="row">
+          <span>{{ t("config.prop_spoof") }}</span>
+          <span class="switch"><input data-testid="prop_spoof" type="checkbox" :checked="isOn('prop_spoof')" @change="setOn('prop_spoof', ($event.target as HTMLInputElement).checked)" /><i /></span>
+        </label>
+        <p class="hint">{{ t("config.prop.hint") }}</p>
+        <p class="hint" data-testid="prop-live">{{ t("config.switch.live") }}: {{ state.status.prop_spoof_status || t("status.unknown") }}</p>
+        <p v-if="switchNotice" class="hint" data-testid="switch-notice">{{ switchNotice }}</p>
+        <div class="btn-row">
+          <button class="btn ghost" type="button" :disabled="state.busy" data-testid="prop-targets" @click="openPropTargets">
+            {{ t("config.prop.targets") }}
+          </button>
+        </div>
+        <Sheet :open="propOpen" :title="t('config.prop.targets')" @close="propOpen = false">
+          <p class="hint">{{ t("config.prop.targets.hint") }}</p>
+          <textarea v-model="propText" class="rule-input" rows="10" spellcheck="false" data-testid="prop-text"></textarea>
+          <p v-if="propHint" class="hint" data-testid="prop-result">{{ propHint }}</p>
+          <template #actions>
+            <button class="btn" type="button" @click="propOpen = false">{{ t("common.cancel") }}</button>
+            <button class="btn primary" type="button" :disabled="state.busy" @click="savePropTargets">{{ t("config.prop.save") }}</button>
+          </template>
+        </Sheet>
+        <div class="field">
+          <label for="manager-name">{{ t("config.manager_name") }}</label>
+          <input id="manager-name" v-model="cfg.manager_name" type="text" aria-describedby="manager-hint" />
+          <p id="manager-hint" class="hint">{{ t("config.manager.hint") }}</p>
+        </div>
         <div class="field">
           <label>{{ t("config.force_kmi") }}</label>
           <button class="kmi-row" type="button" :disabled="state.busy" @click="openKmiPicker">
