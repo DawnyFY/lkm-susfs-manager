@@ -43,11 +43,14 @@ EXEC_NAMES = {
     "bin/susfs_insmod",
     "bin/ksu_susfs_good",
 }
-TEXT_SUFFIXES = (".sh", ".prop", ".json", ".txt", ".md", ".js", ".css", ".html")
+TEXT_SUFFIXES = (".sh", ".prop", ".json", ".txt", ".md", ".js", ".css", ".html", ".default", ".ini", ".conf")
 MANIFEST_NAME = ".cache.files"
 BUILD_INFO_NAME = ".cache.meta"
-MANIFEST_SKIP_PREFIXES = ("config/", "state/")
-MANIFEST_SKIP_FILES = {"module.prop", ".cache.files", ".cache.meta", "customize.sh"}
+# 只排除缓存自身：module.prop / customize.sh / config/ 都是会影响设备行为的文件，
+# 以前把它们排除在 manifest 之外，改这些内容 manifest 完全不变 → 门禁看不见，
+# 一句 "追加一行到 config.ini.default" 就能带着篡改通过全部 7 道门禁。
+MANIFEST_SKIP_PREFIXES = ()
+MANIFEST_SKIP_FILES = {".cache.files", ".cache.meta"}
 SKIP_DIRS = {
     "state", "__pycache__", ".git", ".github",
     "tools", "docs", "dist", "conversation", "device_snapshot",

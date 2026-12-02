@@ -102,25 +102,29 @@ done
 
 # ---- 3) 门禁（按当前 zip）----
 echo "== 门禁"
+GATE_LOG="/tmp/.release_sync_gate.$$.log"
 gate() {
     name=$1; shift
-    if "$@" >/tmp/.release_sync_gate.log 2>&1; then
+    if "$@" >"$GATE_LOG" 2>&1; then
         echo "   OK   $name"
     else
         echo "   FAIL $name"
-        tail -5 /tmp/.release_sync_gate.log | sed 's/^/        /'
+        # 首行通常是最有信息量的那句，别被后面的堆栈挤出窗口
+        head -6 "$GATE_LOG" | sed 's/^/        /'
         GATE_RC=1
     fi
 }
 GATE_RC=0
 gate check_zip            "$PY" tools/check_zip.py "$ZIP"
+# 本地这道门禁是「刚写进去的值拿来校验刚出的包」，恒成立、无信息量；
+# 它的真正价值在 CI（拿仓库里提交的门禁值比 CI 重建的包）。这里只用来兜住文件损坏。
 gate check_release_manifest "$PY" tools/check_release_manifest.py "$ZIP"
 gate check_release_notes  "$PY" tools/check_release_notes.py
 gate check_no_crlf        "$PY" tools/check_no_crlf.py
 gate check_multiline_literals "$PY" tools/check_multiline_literals.py
 gate check_update_json    "$PY" tools/check_update_json.py
 gate check_license_compliance "$PY" tools/check_license_compliance.py "$ZIP"
-rm -f /tmp/.release_sync_gate.log
+rm -f "$GATE_LOG"
 [ "$GATE_RC" = "0" ] || fail "门禁未通过（见上）"
 
 echo ""

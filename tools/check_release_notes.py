@@ -12,11 +12,19 @@ root = pathlib.Path(args[0] if args else ".")
 prop = (root / "module/module.prop").read_text(encoding="utf-8")
 ver = re.search(r"^version=(\S+)", prop, re.M).group(1)
 
-zips = sorted((root / "dist").glob(f"susfs_allinone-{ver}*.zip"))
-if not zips:
-    print(f"SKIP: dist 里没有 {ver} 的产物")
-    sys.exit(0)
-z = zips[0]
+# 精确匹配优先。以前直接取 glob 的第一个：ver=1.3.4 时 "1.3.4-dev.zip" 排在
+# "1.3.4.zip" 前面（'-' < '.'），于是拿 dev 包的数据去"验证"正式版发布说明。
+exact = root / "dist" / f"susfs_allinone-{ver}.zip"
+if exact.is_file():
+    z = exact
+else:
+    zips = sorted((root / "dist").glob(f"susfs_allinone-{ver}*.zip"),
+                  key=lambda p: p.stat().st_mtime, reverse=True)
+    if not zips:
+        print(f"SKIP: dist 里没有 {ver} 的产物")
+        sys.exit(0)
+    z = zips[0]
+    print(f"注意：没有 dist/susfs_allinone-{ver}.zip，退回使用 {z.name}")
 data = z.read_bytes()
 size = len(data)
 sha = hashlib.sha256(data).hexdigest()

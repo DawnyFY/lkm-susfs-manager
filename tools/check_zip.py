@@ -84,14 +84,31 @@ def _js_syntax_check(source: str) -> None:
     import shutil, subprocess, tempfile, os
     node = shutil.which("node")
     if not node:
-        print("SKIP: 没有 node，跳过 webroot/assets/app.js 语法检查"
-              "（CI 上有 node，本地可按需安装）")
-        return
+        # WSL 里没有 node，但可以直接借 Windows 的 node.exe——出包的推荐环境正是 WSL，
+        # 以前这里打印 SKIP 却仍被门禁计为通过，语法坏掉的 bundle 照样能发出去。
+        for cand in ("/mnt/c/Program Files/nodejs/node.exe", "/mnt/c/Program Files/nodejs/node"):
+            if os.path.isfile(cand):
+                node = cand
+                break
+    if not node:
+        if os.environ.get("ALLOW_JS_SKIP") == "1":
+            print("SKIP: 没有 node，按 ALLOW_JS_SKIP=1 显式跳过 JS 语法检查")
+            return
+        fail("没有可用的 node，无法校验 webroot/assets/app.js 语法"
+             "（安装 node，或用 ALLOW_JS_SKIP=1 显式承担风险）")
     fd, path = tempfile.mkstemp(suffix=".js")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(source)
-        proc = subprocess.run([node, "--check", path], capture_output=True, text=True)
+        # 借 Windows 的 node.exe 时它读不了 WSL 路径，必须换成盘符形式
+        target = path
+        if node.lower().endswith(".exe"):
+            try:
+                target = subprocess.run(["wslpath", "-w", path], capture_output=True,
+                                        text=True, check=True).stdout.strip()
+            except Exception:
+                fail("调用 Windows 的 node.exe 时无法把路径转换成盘符形式（缺 wslpath？）")
+        proc = subprocess.run([node, "--check", target], capture_output=True, text=True)
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip().splitlines()
             fail("webroot/assets/app.js syntax error: " + (detail[0] if detail else "node --check failed"))
@@ -143,11 +160,10 @@ def verify_manifest(z: zipfile.ZipFile, names: set[str]) -> None:
             fail(".cache.meta files count mismatch")
     except ValueError:
         fail(".cache.meta files is not an integer")
-    skip = {"module.prop", "customize.sh", ".cache.files", ".cache.meta"}
-    extra = [
-        n for n in names
-        if n not in seen and n not in skip and not n.startswith(("config/", "state/"))
-    ]
+    # 与 build_module_zip 的排除规则保持一致：只允许缓存自身不在 manifest 里。
+    # 早期这里跳过了 module.prop / customize.sh / config/，等于给自己留了个后门。
+    skip = {".cache.files", ".cache.meta"}
+    extra = [n for n in names if n not in seen and n not in skip]
     if extra:
         fail(f"unmanifested zip entries: {', '.join(sorted(extra)[:5])}")
     print(f"manifest: {len(seen)} files verified")

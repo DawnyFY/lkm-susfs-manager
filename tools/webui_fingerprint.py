@@ -11,7 +11,9 @@ import hashlib
 import os
 import sys
 
-FINGERPRINT_TARGETS = ("src", "index.html", "package.json", "vite.config.ts", "tsconfig.json")
+# public/ 目前不存在，但将来放进去的静态资源会直接进产物，
+# 不在指纹里就会出现「改了资源、指纹不变、stale 检查通过」。
+FINGERPRINT_TARGETS = ("src", "public", "index.html", "package.json", "vite.config.ts", "tsconfig.json")
 
 
 def fingerprint(ui_dir: str) -> str:
