@@ -102,11 +102,17 @@ exclude_comms=nqiunativecheck"
             esac
         done < "$INSTALLED/config/config.sh"
         if [ -s "$_tmp" ]; then
-            mv -f "$_tmp" "$_dst"
-            cp -f "$INSTALLED/config/config.sh" "$MODPATH/config/config.sh.bak" 2>/dev/null
-            COPIED_CONFIG=1
-            ui_print "- 已迁移旧配置 config.sh -> config.ini"
-            [ "$_dropped" -gt 0 ] && ui_print "- 迁移时丢弃 $_dropped 行非 KEY=VALUE 内容"
+            # mv 失败必须说出来：以前不检查返回值，照样打印「已迁移」并置 COPIED_CONFIG=1，
+            # 实际 config.ini 没生成，后续 cfg_ensure 用默认值顶上，用户表现为「配置全变默认」。
+            if ! mv -f "$_tmp" "$_dst"; then
+                rm -f "$_tmp"
+                ui_print "- [!] 旧配置迁移失败（无法写入 config.ini），原 config.sh 已保留"
+            else
+                cp -f "$INSTALLED/config/config.sh" "$MODPATH/config/config.sh.bak" 2>/dev/null
+                COPIED_CONFIG=1
+                ui_print "- 已迁移旧配置 config.sh -> config.ini"
+                [ "$_dropped" -gt 0 ] && ui_print "- 迁移时丢弃 $_dropped 行非 KEY=VALUE 内容"
+            fi
         else
             rm -f "$_tmp"
         fi

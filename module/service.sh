@@ -33,7 +33,9 @@ case "$rc" in
 esac
 # LKM 掉线看护：系统 OOM 或别的工具 rmmod 后，按上次配置重载。
 # 频率由 config.ini 的 watchdog_minutes 控制（0=关闭，默认 0，避免无谓唤醒）。
-WD=$(conf_get watchdog_minutes "$CONFIG/config.ini" 2>/dev/null)
+# 必须与 cfg_load 同一套解析：conf_get 是 grep|cut，不剥 CR 与行内注释、且取第一条，
+# 于是 "5\r" / "5  # x" / 重复键都会让下面的数字判断把它当非法值 → 看护静默关闭。
+WD=$(cfg_get watchdog_minutes 0 2>/dev/null)
 case "$WD" in ''|*[!0-9]*) WD=0 ;; esac
 if [ "$WD" -gt 0 ] 2>/dev/null; then
     (

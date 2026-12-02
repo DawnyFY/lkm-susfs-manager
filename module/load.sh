@@ -112,7 +112,18 @@ if ! lock_acquire "$STATE/load.lock" 300; then
     echo "[!] 另一个 load 正在运行，跳过本次"
     exit 1
 fi
-trap 'rm -f "$STATE/loading"; lock_release "$STATE/load.lock"' EXIT
+# timeout(1) 用 TERM 打断时只有 EXIT trap 在 dash/mksh 下不保证执行：
+# 残留 state/loading 会让 apply 在 10 分钟内一律 exit 3，残留 load.lock 会拒绝手动加载。
+# 幂等清理：信号路径主动调一次，EXIT 再兜一次也不会重复释放别人的锁。
+_lk_cleanup_done=0
+_lk_cleanup() {
+    [ "$_lk_cleanup_done" = "1" ] && return 0
+    _lk_cleanup_done=1
+    rm -f "$STATE/loading"
+    lock_release "$STATE/load.lock"
+}
+trap '_lk_cleanup' EXIT
+trap '_lk_cleanup; exit 143' HUP INT TERM
 
 # 选择可用的 ksu_susfs：优先管理器自带的，缺失时用模块内置备份（不写盘）
 BIN=$(ensure_susfs_bin)
@@ -257,7 +268,10 @@ fi
 echo "[i] 内核: $REL"
 echo "[i] 匹配: $KMI"
 echo "[i] 加载: $KO"
-load_guard_begin || exit 0
+# 守卫判定「连续失败次数到顶 → 写 disable 并暂停自动加载」时返回 1。
+# 这里以前是 exit 0：整条 rc 链（ctl/apply/action）都当成功，界面报「完成」，
+# 实际内核侧一条规则都没下发、模块还被自我禁用。同文件 284/332 处同一函数用的都是 exit 1。
+load_guard_begin || exit 1
 rm -f "$STATE/lkm_source" "$STATE/lkm_source.boot"
 _source_uncertain=0
 : > "$STATE/loading"

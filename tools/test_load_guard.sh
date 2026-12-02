@@ -6,7 +6,10 @@ REPO="$1"
 fail=0
 chk() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 expect=[$3] got=[$2]"; fail=1; fi; }
 
-chk "load.sh 调用守卫" "$(grep -c "^load_guard_begin || exit 0" "$REPO/load.sh")" "1"
+# 以前这里断言的是 exit 0 —— 把「自禁用」当成功写进了守卫，于是 ctl/apply/action
+# 全线报完成，实际内核侧没加载。守卫判定失败必须是 exit 1（与 284/332 处一致）。
+# 至少一处即可：具体调用点可能增减，语义是「守卫失败必须非零退出」
+chk "load.sh 调用守卫且失败非零" "$(grep -c "load_guard_begin || exit 1" "$REPO/load.sh" | awk '$1>=1{print "yes"}')" "yes"
 chk "成功路径清零" "$(grep -c "^load_guard_ok$\|^    load_guard_ok$" "$REPO/load.sh")" "2"
 chk "ctl.sh 有 enable" "$(grep -c "^    enable)$" "$REPO/ctl.sh")" "1"
 

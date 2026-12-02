@@ -15,7 +15,8 @@ chk "有相邻 KMI 提示" "$(grep -c '^adjacent_kmi_hint()' "$C")" "1"
 chk "errno 14/22 用相邻提示" "$(grep -c 'adjacent_kmi_hint "$KMI"' "$C")" "1"
 chk "ctl 有 doctor" "$(grep -c '^    doctor)' "$T")" "1"
 chk "ctl 有 suggest_kmi" "$(grep -c '^    suggest_kmi)' "$T")" "1"
-chk "service 有看护" "$(grep -c 'conf_get watchdog_minutes' "$S")" "1"
+# 用 cfg_get：conf_get 是 grep|cut，不剥 CR/行内注释且取第一条，会让看护静默关闭
+chk "service 有看护" "$(grep -c 'cfg_get watchdog_minutes' "$S")" "1"
 chk "默认配置有看护项" "$(grep -c '^watchdog_minutes=0' "$REPO/config/config.ini.default")" "1"
 chk "节点后端 loop 退化" "$(grep -c '节点后端无 loop 接口' "$A")" "1"
 
