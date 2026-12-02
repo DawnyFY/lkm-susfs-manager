@@ -160,10 +160,14 @@ def verify_manifest(z: zipfile.ZipFile, names: set[str]) -> None:
             fail(".cache.meta files count mismatch")
     except ValueError:
         fail(".cache.meta files is not an integer")
-    # 与 build_module_zip 的排除规则保持一致：只允许缓存自身不在 manifest 里。
-    # 早期这里跳过了 module.prop / customize.sh / config/，等于给自己留了个后门。
-    skip = {".cache.files", ".cache.meta"}
-    extra = [n for n in names if n not in seen and n not in skip]
+    # 与 build_module_zip.manifest_skip 保持一致：缓存本身、安装期产物（customize.sh）、
+    # 以及运行期会被合法修改的 config/（*.default 除外）不参与完整性校验。
+    def _skip(rel: str) -> bool:
+        if rel in {".cache.files", ".cache.meta", "customize.sh"}:
+            return True
+        return rel.startswith("config/") and not rel.endswith(".default")
+
+    extra = [n for n in names if n not in seen and not _skip(n)]
     if extra:
         fail(f"unmanifested zip entries: {', '.join(sorted(extra)[:5])}")
     print(f"manifest: {len(seen)} files verified")

@@ -46,11 +46,24 @@ EXEC_NAMES = {
 TEXT_SUFFIXES = (".sh", ".prop", ".json", ".txt", ".md", ".js", ".css", ".html", ".default", ".ini", ".conf")
 MANIFEST_NAME = ".cache.files"
 BUILD_INFO_NAME = ".cache.meta"
-# 只排除缓存自身：module.prop / customize.sh / config/ 都是会影响设备行为的文件，
-# 以前把它们排除在 manifest 之外，改这些内容 manifest 完全不变 → 门禁看不见，
-# 一句 "追加一行到 config.ini.default" 就能带着篡改通过全部 7 道门禁。
-MANIFEST_SKIP_PREFIXES = ()
-MANIFEST_SKIP_FILES = {".cache.files", ".cache.meta"}
+# manifest 覆盖「随包发布的文件」，但必须排除两类：
+#   1) 缓存自身与其他安装期产物（customize.sh 安装后不在模块目录里）；
+#   2) **运行期会被合法修改**的文件：config/config.ini、规则 *.txt、pid_guard.conf。
+# 真机教训：把 config/ 整个塞进 manifest 后，用户一改配置就被完整性守卫判成
+# "17 个文件与发布包不一致 → 拒绝应用规则"，apply 直接停摆。
+# 同时保留初版修复的意图：config.ini.default 这类「随包默认值」必须进 manifest，
+# 否则改默认值可以完全不留痕。
+MANIFEST_SKIP_PREFIXES = ("state/",)
+MANIFEST_SKIP_FILES = {".cache.files", ".cache.meta", "customize.sh"}
+
+
+def manifest_skip(rel: str) -> bool:
+    if rel in MANIFEST_SKIP_FILES or rel.startswith(MANIFEST_SKIP_PREFIXES):
+        return True
+    # config/ 下只有随包发布的 *.default 参与完整性校验
+    if rel.startswith("config/") and not rel.endswith(".default"):
+        return True
+    return False
 SKIP_DIRS = {
     "state", "__pycache__", ".git", ".github",
     "tools", "docs", "dist", "conversation", "device_snapshot",
@@ -110,7 +123,7 @@ def main() -> int:
 
     manifest_lines = []
     for rel in sorted(items):
-        if rel in MANIFEST_SKIP_FILES or rel.startswith(MANIFEST_SKIP_PREFIXES):
+        if manifest_skip(rel):
             continue
         manifest_lines.append(f"{hashlib.sha256(items[rel]).hexdigest()}  {rel}")
     manifest = ("\n".join(manifest_lines) + "\n").encode("utf-8")
