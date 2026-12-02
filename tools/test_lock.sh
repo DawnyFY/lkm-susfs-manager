@@ -16,9 +16,35 @@ chk "重复获取被拒" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "no"
 lock_release "$LK"
 chk "释放后可再取" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "ok"
 
-# 过期锁：把 mtime 改到 20 分钟前
+# 锁回收策略（真机实测过的四种情形：小米 11U / Android 13 / mksh）
+# 旧契约是「TTL 到期即可接管」，但真机上持有者仍存活时被别的进程抢走锁，
+# 两个 apply 同时进临界区 → our_paths 清单错乱。现改为「存活持有者只按 4×TTL 兜底」。
+ALIVE=$$
+DEAD=999999
+BID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+
+mk_lock() { rm -rf "$LK"; mkdir -p "$LK"; printf '%s\n' "$1" > "$LK/pid"; }
+
+mk_lock "$ALIVE $BID"
 touch -d '20 minutes ago' "$LK"
-chk "过期锁可接管" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "ok"
+chk "存活持有者：过期也不接管（4×TTL 未到）" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "no"
+
+mk_lock "$ALIVE $BID"
+touch -d '2 hours ago' "$LK"
+chk "存活持有者：超 4×TTL 才兜底接管" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "ok"
+lock_release "$LK"
+
+mk_lock "$DEAD $BID"
+chk "持有者已死：立即接管" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "ok"
+lock_release "$LK"
+
+mk_lock "garbage"
+touch -d '20 minutes ago' "$LK"
+chk "pid 不可判定：按 TTL 接管" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "ok"
+lock_release "$LK"
+
+mk_lock "$ALIVE 0000-other-boot"
+chk "跨 boot 残留：立即接管" "$(lock_acquire "$LK" 900 && echo ok || echo no)" "ok"
 lock_release "$LK"
 
 # 锁归属：别人的锁不能被自己释放

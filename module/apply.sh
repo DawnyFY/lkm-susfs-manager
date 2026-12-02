@@ -55,11 +55,13 @@ if [ "$_lk_ok" = "0" ]; then
     # 常见情形：开机自动 apply 还在跑，用户又点了「保存并应用」。
     # 直接跳过会让用户以为按钮没反应，先等一会儿（最多 10 秒）。
     echo "[i] 另一个 apply 正在运行，等待其结束（最多 10 秒）"
-    _lk_wait=0
-    while [ "$_lk_wait" -lt 20 ]; do
+    # 必须按真实时间设上限：lock_acquire 省略第 3 参数时自己要转 40 个 50ms 刻度，
+    # 实测单次约 6 秒，20 轮下来是 130 秒上下，文案却写「最多 10 秒」。
+    # 这里改成固定 deadline + 每次只给它很短的重试预算。
+    _lk_deadline=$(( $(date +%s 2>/dev/null || echo 0) + 10 ))
+    while [ "$(date +%s 2>/dev/null || echo 0)" -lt "$_lk_deadline" ]; do
         sleep 0.5 2>/dev/null || sleep 1
-        if lock_acquire "$STATE/apply.lock" 180; then _lk_ok=1; break; fi
-        _lk_wait=$((_lk_wait + 1))
+        if lock_acquire "$STATE/apply.lock" 180 6; then _lk_ok=1; break; fi
     done
 fi
 if [ "$_lk_ok" = "0" ]; then

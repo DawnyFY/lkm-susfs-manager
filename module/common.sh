@@ -1594,15 +1594,24 @@ lock_acquire() {
                 if [ "$_reclaim" = "0" ] && [ -n "$_lk_bid" ] && [ -n "$_bid" ] && [ "$_lk_bid" != "$_bid" ]; then
                     _reclaim=1
                 fi
-                # 超时回收：TTL 就是「持有者承诺的最长持锁时间」，超过即可回收。
-                # 审计 MJ-4 的真正问题是三处 TTL 不一致（30/180/900），已在 ctl.sh 统一为 180；
-                # 双持有的风险由后面的 pid 归属回读兜住。
+                # 超时回收：只允许「无法确认持有者存活」时按 TTL 回收。
+                # 以前是无条件按 TTL 回收 —— 真机复现（小米 11U / 5.4）：持有者 pid 仍存活、
+                # 锁龄刚过 TTL，另一个进程就把锁删掉抢走了，于是两个 apply 同时进临界区，
+                # our_paths 清单与去重账本错乱。apply 本身可能跑超 TTL（规则多、慢设备）。
+                # 存活但卡死的极端情形用 4×TTL 兜底，避免永久占锁。
                 if [ "$_reclaim" = "0" ]; then
                     _now=$(date +%s 2>/dev/null)
                     _mt=$(stat -c %Y "$_lk" 2>/dev/null)
                     case "$_now$_mt" in
                         ''|*[!0-9]*) ;;
-                        *) [ $((_now - _mt)) -gt "$_ttl" ] && _reclaim=1 ;;
+                        *)
+                            _age=$((_now - _mt))
+                            if [ -z "$_lk_pid" ]; then
+                                [ "$_age" -gt "$_ttl" ] && _reclaim=1
+                            else
+                                [ "$_age" -gt $((_ttl * 4)) ] && _reclaim=1
+                            fi
+                            ;;
                     esac
                 fi
                 if [ "$_reclaim" = "1" ]; then
