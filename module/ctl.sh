@@ -71,7 +71,7 @@ pg_status_fields() {
 # ksu_susfs 的版本指纹按 size+mtime 参与，换二进制自动失效。
 _st_probe_signature() {
     _sig_bid=""
-    read -r _sig_bid < /proc/sys/kernel/random/boot_id 2>/dev/null
+    read -r _sig_bid  2>/dev/null < /proc/sys/kernel/random/boot_id
     _sig_bin=""
     _sig_bin_path=$(select_susfs_bin_fast 2>/dev/null)
     if [ -n "$_sig_bin_path" ] && [ -x "$_sig_bin_path" ]; then
@@ -103,8 +103,8 @@ _st_probe_refresh() {
         fi
         wait "$_pidv" 2>/dev/null && _BIN_OK=1
         [ -n "$_pida" ] && wait "$_pida" 2>/dev/null
-        [ -s "$_tmpv" ] && read -r _VERSION < "$_tmpv" 2>/dev/null
-        [ -s "$_tmpa" ] && read -r _VARIANT < "$_tmpa" 2>/dev/null
+        [ -s "$_tmpv" ] && read -r _VERSION 2>/dev/null < "$_tmpv"
+        [ -s "$_tmpa" ] && read -r _VARIANT 2>/dev/null < "$_tmpa"
         rm -f "$_tmpv" "$_tmpa" 2>/dev/null
     fi
     if kernelpatch_present; then _KP=1; else _KP=0; fi
@@ -144,7 +144,7 @@ _st_probe_load() {
     [ -f "$_pc" ] || return 1
     _want=$(_st_probe_signature)
     _have=""
-    read -r _first < "$_pc" 2>/dev/null
+    read -r _first  2>/dev/null < "$_pc"
     case "$_first" in sig=*) _have=${_first#sig=} ;; esac
     [ "$_have" = "$_want" ] || return 1
     _P_BIN=""; _P_BIN_OK=0; _P_VARIANT=""; _P_VERSION=""
@@ -256,9 +256,17 @@ status() {
         fi
     fi
     FAILS=""
-    read -r FAILS < "$MODDIR/state/fail_count" 2>/dev/null
+    read -r FAILS 2>/dev/null < "$MODDIR/state/fail_count"
     FAILS=${FAILS:-0}
-    LSIZE=$(stat -c %s "$MODDIR/lib/susfs_guard_lkm-$KMI.ko" 2>/dev/null)
+    # 状态字段必须是数字：文件被写坏时不能把垃圾串原样塞进 status 协议
+    case "$FAILS" in
+        ""|*[!0-9]*) FAILS=0 ;;
+    esac
+    # 跟随实际会加载的候选（官方 / fork）：以前固定统计官方包，lkm_source=fork 时大小对不上
+    LSIZE=$(stat -c %s "$(lkm_pick_ko "$KMI")" 2>/dev/null)
+    case "$LSIZE" in
+        "") LSIZE=$(stat -c %s "$MODDIR/lib/susfs_guard_lkm-$KMI.ko" 2>/dev/null) ;;
+    esac
     LSIZE=${LSIZE:-0}
 
     _prop_version=""
@@ -276,6 +284,21 @@ status() {
     printf 'description=%s\n' "$_prop_desc"
     printf 'kernel=%s\n' "$REL"
     printf 'kmi=%s\n' "$KMI"
+    _requested=official
+    [ "${use_fork_lkm:-0}" = "1" ] && _requested=fork
+    _actual=none
+    if [ "$SUSFS_KIND" = builtin ]; then
+        _actual=builtin
+    elif [ "$SUSFS_KIND" = lkm ]; then
+        _actual=unknown
+        _source_boot=$(cat "$STATE/lkm_source.boot" 2>/dev/null)
+        if [ "$_source_boot" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ]; then
+            _source=$(cat "$STATE/lkm_source" 2>/dev/null)
+            case "$_source" in official|fork) _actual=$_source ;; esac
+        fi
+    fi
+    printf 'lkm_source=%s\n' "$_actual"
+    printf 'lkm_source_requested=%s\n' "$_requested"
     printf 'lkm_present=%s\n' "$LKM_PRESENT"
     printf 'susfs_kernel=%s\n' "$SUSFS_KIND"
     printf 'lkm_variant=%s\n' "$VARIANT"
@@ -290,7 +313,7 @@ status() {
     printf 'selinux=%s\n' "$_P_SE"
     printf 'fail_count=%s\n' "$FAILS"
     _AF=""
-    read -r _AF < "$STATE/apply_fails" 2>/dev/null
+    read -r _AF 2>/dev/null < "$STATE/apply_fails"
     _AF=${_AF:-0}
     case "$_AF" in ''|*[!0-9]*) _AF=0 ;; esac
     printf 'apply_fails=%s\n' "$_AF"
@@ -313,12 +336,12 @@ status() {
     printf 'config_ksu=%s\n' "$_P_CKSU"
     printf 'config_ksu_susfs=%s\n' "$_P_CKSUSFS"
     _AR=""
-    read -r _AR < "$STATE/apply_result" 2>/dev/null
+    read -r _AR  2>/dev/null < "$STATE/apply_result"
     # 本次开机没 apply 过就别报上次的结果（audit M4）：apply_result_boot 记的是产生它的 boot_id
     _ARB=""
-    read -r _ARB < "$STATE/apply_result_boot" 2>/dev/null
+    read -r _ARB  2>/dev/null < "$STATE/apply_result_boot"
     _CURBID=""
-    read -r _CURBID < /proc/sys/kernel/random/boot_id 2>/dev/null
+    read -r _CURBID  2>/dev/null < /proc/sys/kernel/random/boot_id
     if [ -n "$_AR" ] && [ -n "$_ARB" ] && [ -n "$_CURBID" ] && [ "$_ARB" != "$_CURBID" ]; then
         printf 'apply_result=stale:%s\n' "$_AR"
     else
@@ -326,7 +349,7 @@ status() {
     fi
     if [ -f "$STATE/boot_stage_completed" ]; then
         _bst=""
-        read -r _bst < "$STATE/boot_stage_completed" 2>/dev/null
+        read -r _bst  2>/dev/null < "$STATE/boot_stage_completed"
         printf 'boot_stage_completed=%s\n' "$_bst"
     else
         printf 'boot_stage_completed=no\n'
@@ -366,6 +389,10 @@ status() {
     [ "$_age" -gt 60 ] && _cf_run >/dev/null 2>&1 || true
     printf 'integrity=%s\n' "$(_cf_state)"
     # WebUI 的隐私开关读这个字段（此前 49 个字段里没有它 → 界面永远显示"开"）
+    printf 'kernel_bl_hide_requested=%s\n' "$(cfg_get kernel_bl_hide 0)"
+    printf 'kernel_bl_hide_status=%s\n' "$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null || echo unsupported)"
+    printf 'prop_spoof_requested=%s\n' "$(cfg_get prop_spoof 0)"
+    printf 'prop_spoof_status=%s\n' "$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null || echo unsupported)"
     printf 'anonymous_stats=%s\n' "$(cfg_get anonymous_stats 1)"
 }
 
@@ -422,6 +449,16 @@ validate_config_file() {
             *[\`\$\;\&\|\<\>\(\)\{\}\!\?\~\*]*|*\[*|*\]*)
                 _bad="line $_ln: shell metacharacter in value"; break ;;
         esac
+        # 合法字符但值域不对（auto_load=garbage）：放在字符/空白/引号检查之后，
+        # 保证原有的报错优先级与文案不变。未知键仍原样放行。
+        case "$_key" in
+            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|replace_rules|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm)
+                case "$_val" in
+                    0|1) ;;
+                    *) _bad="line $_ln: $_key must be 0 or 1"; break ;;
+                esac
+                ;;
+        esac
     done < "$_vf"
     if [ -n "$_bad" ]; then
         echo "$_bad"
@@ -461,6 +498,48 @@ case "$1" in
         ;;
     resume_autoload)
         resume_autoload
+        ;;
+    fork)
+        # 1.3.3：切换官方 / fork 版 LKM（改配置，下次加载生效）
+        case "${2:-}" in
+            0|off) _fv=0 ;;
+            1|on)  _fv=1 ;;
+            *) echo "用法: ctl.sh fork 0|1"; exit 2 ;;
+        esac
+        lock_acquire "$STATE/apply.lock" 180 200 || { echo "apply busy"; exit 1; }
+        trap 'lock_release "$STATE/apply.lock"' EXIT
+        cfg_ensure
+        [ -f "$CONFIG/config.ini" ] || { echo "missing config"; exit 1; }
+        # 打开 fork 前必须确认本机 KMI 真的有对应文件：否则写进 1 之后加载会静默回退官方，
+        # 用户以为在用 fork，属性层/内核 BL 视图这类只在 fork 版里的功能却整体缺席。
+        if [ "$_fv" = "1" ]; then
+            # select_kmi 定义在 kmi.sh，别的调用点都是显式 source 的：漏了它会静默拿到空值
+            [ -f "$MODDIR/kmi.sh" ] && . "$MODDIR/kmi.sh" 2>/dev/null
+            _fk_rel=$(real_kernel_release 2>/dev/null) || _fk_rel=""
+            if [ -n "$_fk_rel" ]; then
+                _fk_kmi=$(select_kmi "$_fk_rel" "$MODDIR" 2>/dev/null) || _fk_kmi=""
+            else
+                _fk_kmi=""
+            fi
+            if [ -z "$_fk_kmi" ] || [ ! -s "$MODDIR/lib/fork/susfs_guard_lkm-$_fk_kmi.ko" ]; then
+                echo "[!] 本机没有对应的 fork 版 LKM，未写入 use_fork_lkm"
+                echo "    内核实名: ${_fk_rel:-未知}"
+                echo "    匹配 KMI: ${_fk_kmi:-未匹配}"
+                echo "    需要文件: lib/fork/susfs_guard_lkm-${_fk_kmi:-<kmi>}.ko"
+                echo "[i] 当前可用 fork 版："
+                ls "$MODDIR/lib/fork" 2>/dev/null | sed 's/^/    /'
+                exit 1
+            fi
+        fi
+        cfg_stage_key "$CONFIG/config.ini" use_fork_lkm "$_fv" || { echo "write failed"; exit 1; }
+        [ "$(cfg_get use_fork_lkm)" = "$_fv" ] || { echo "verify failed"; exit 1; }
+        echo "use_fork_lkm=$_fv 已写入（已加载的内核不热切换；重启后下次实际插入生效）"
+        if [ "$_fv" = "1" ]; then
+            echo "[i] fork 版清单："
+            ls "$MODDIR/lib/fork" 2>/dev/null | sed 's/^/    /'
+            echo "[i] 说明：加载失败会自动回退官方版，不会失去 SUSFS"
+        fi
+        exit 0
         ;;
     enable)
         # 1.3.3：解除加载失败自愈守卫留下的禁用状态
@@ -808,25 +887,122 @@ case "$1" in
         printf 'removed=%s\n' "$_cls_n"
         ;;
     get_config)
+        lock_acquire "$STATE/apply.lock" 180 200 || exit 1
+        trap 'lock_release "$STATE/apply.lock"' EXIT
+        cfg_purge_reserved locked || exit 1
         cat "$CONFIG/config.ini" 2>/dev/null
         ;;
     get_bundle)
+        lock_acquire "$STATE/apply.lock" 180 200 || exit 1
+        trap 'lock_release "$STATE/apply.lock"' EXIT
+        cfg_purge_reserved locked || exit 1
         # 一次调用取回 config.ini + 7 个规则文件：WebUI 配置页原来要 8 次往返，
         # 每次都要经过 WebView 桥接 + 起一个 shell，加起来一两秒。
         # 输出：每行 name:b64（base64 去掉换行），顺序固定，缺文件给空串。
+        # 全部读取/编码成功后再输出；分开检查编码器与过滤器，避免管道吞错。
+        _gb_dir=$(mktemp -d "$STATE/.get_bundle.XXXXXX") || exit 1
+        trap 'rm -rf "$_gb_dir"; lock_release "$STATE/apply.lock"' EXIT
+        trap 'exit 1' HUP INT TERM
         _gb_emit() {
-            printf '%s:' "$1"
-            [ -f "$CONFIG/$2" ] && base64 < "$CONFIG/$2" 2>/dev/null | tr -d '\n'
+            printf '%s:' "$1" || return 1
+            if [ -f "$CONFIG/$2" ]; then
+                base64 < "$CONFIG/$2" > "$_gb_dir/encoded" || return 1
+                tr -d '\n' < "$_gb_dir/encoded" || return 1
+            fi
             printf '\n'
         }
-        _gb_emit config config.ini
-        _gb_emit sus_path sus_path.txt
-        _gb_emit sus_path_loop sus_path_loop.txt
-        _gb_emit hide_modules hide_modules.txt
-        _gb_emit skip_hide skip_hide.txt
-        _gb_emit sus_mount sus_mount.txt
-        _gb_emit try_umount try_umount.txt
-        _gb_emit sus_map sus_map.txt
+        if ! {
+            _gb_emit config config.ini &&
+            _gb_emit sus_path sus_path.txt &&
+            _gb_emit sus_path_loop sus_path_loop.txt &&
+            _gb_emit hide_modules hide_modules.txt &&
+            _gb_emit skip_hide skip_hide.txt &&
+            _gb_emit sus_mount sus_mount.txt &&
+            _gb_emit try_umount try_umount.txt &&
+            _gb_emit sus_map sus_map.txt
+        } > "$_gb_dir/bundle"; then
+            echo "bundle read failed" >&2
+            exit 1
+        fi
+        _gb_output=$(cat "$_gb_dir/bundle") || exit 1
+        printf '%s\n' "$_gb_output"
+        ;;
+    prop_spoof_bundle)
+        # 状态页一次取回：请求值、内核是否提供、已改写记录数、目标值文件是否就位
+        prop_targets_seed >/dev/null 2>&1 || true
+        _pb_want=$(cfg_get prop_spoof 0)
+        case "$_pb_want" in 0|1) ;; *) _pb_want=0 ;; esac
+        _pb_param=/sys/module/susfs_guard_lkm/parameters/prop_spoof_status
+        if [ -e "$_pb_param" ]; then
+            _pb_rec=$(sed -n 's/^records=//p' "$_pb_param" 2>/dev/null)
+            _pb_sup=1
+        else
+            _pb_rec=""; _pb_sup=0
+        fi
+        case "$_pb_rec" in ''|*[!0-9]*) _pb_rec=0 ;; esac
+        [ -f "$CONFIG/prop_spoof.conf" ] && _pb_t=1 || _pb_t=0
+        printf 'requested=%s\n' "$_pb_want"
+        printf 'supported=%s\n' "$_pb_sup"
+        printf 'records=%s\n' "$_pb_rec"
+        printf 'targets_present=%s\n' "$_pb_t"
+        ;;
+    prop_targets_get)
+        prop_targets_seed >/dev/null 2>&1 || true
+        cat "$CONFIG/prop_spoof.conf" 2>/dev/null
+        ;;
+    prop_targets_set)
+        # 用法：prop_targets_set <base64>（WebUI 用）；无参数时从 stdin 读（手工用）。
+        # 只接受已知键与 "KEY = VALUE"，值限定为紧凑 token —— 这里写进去的内容会
+        # 直接决定属性被改成什么，不允许出现空白、分号或引号。
+        prop_targets_seed >/dev/null 2>&1 || true
+        _pt_in="$CONFIG/.prop_spoof.in.$$"
+        _pt_out="$CONFIG/.prop_spoof.out.$$"
+        if [ -n "${2:-}" ]; then
+            valid_b64 "$2" || { echo "invalid base64"; exit 1; }
+            printf '%s' "$2" | base64 -d > "$_pt_in" 2>/dev/null || { rm -f "$_pt_in"; echo "decode failed"; exit 1; }
+        else
+            cat > "$_pt_in"
+        fi
+        _pt_bad=""
+        : > "$_pt_out" || { rm -f "$_pt_in"; exit 1; }
+        while IFS= read -r _pt_l || [ -n "$_pt_l" ]; do
+            case "$_pt_l" in
+                ''|'#'*) printf '%s\n' "$_pt_l" >> "$_pt_out"; continue ;;
+            esac
+            case "$_pt_l" in
+                *=*) ;;
+                *) _pt_bad="行格式不是 KEY = VALUE: $_pt_l"; break ;;
+            esac
+            _pt_k=$(printf '%s' "${_pt_l%%=*}" | tr -d ' \t')
+            _pt_v=$(printf '%s' "${_pt_l#*=}" | sed 's/^[ \t]*//; s/[ \t]*$//')
+            case "$_pt_k" in
+                verifiedbootstate|flash.locked|vbmeta.device_state|device_state|partition_verified|vbmeta.digest|security_patch|vendor_patch|boot_patch|manufacturer) ;;
+                *) _pt_bad="未知键: $_pt_k"; break ;;
+            esac
+            case "$_pt_v" in
+                '') _pt_bad="键 $_pt_k 的值为空"; break ;;
+                *[!A-Za-z0-9._:+-]*) _pt_bad="键 $_pt_k 的值含非法字符"; break ;;
+            esac
+            printf '%s = %s\n' "$_pt_k" "$_pt_v" >> "$_pt_out"
+        done < "$_pt_in"
+        rm -f "$_pt_in"
+        if [ -n "$_pt_bad" ]; then
+            rm -f "$_pt_out"
+            echo "invalid: $_pt_bad"
+            exit 1
+        fi
+        if ! mv -f "$_pt_out" "$CONFIG/prop_spoof.conf"; then
+            rm -f "$_pt_out"
+            echo "failed: write"
+            exit 1
+        fi
+        if [ "$(cfg_get prop_spoof 0)" = "1" ]; then
+            printf '1\n' > /sys/module/susfs_guard_lkm/parameters/prop_spoof 2>/dev/null || true
+            _pt_rec=$(sed -n 's/^records=//p' /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
+            printf 'ok records=%s\n' "${_pt_rec:-0}"
+        else
+            printf 'ok records=0\n'
+        fi
         ;;
     get_file)
         case "$2" in
@@ -840,6 +1016,8 @@ case "$1" in
         esac
         ;;
     set_config)
+        lock_acquire "$STATE/apply.lock" 180 200 || exit 1
+        trap 'lock_release "$STATE/apply.lock"' EXIT
         [ -n "$2" ] || { echo "empty config"; exit 1; }
         valid_b64 "$2" || { echo "invalid base64"; exit 1; }
         printf '%s' "$2" | base64 -d > "$CONFIG/config.ini.tmp" || { echo "decode failed"; exit 1; }
@@ -849,23 +1027,30 @@ case "$1" in
             exit 1
         fi
         # 写配置与 apply 互斥：否则 apply 可能读到半截文件（mv 是原子的，但两处同时改会互相覆盖）
-        if lock_acquire "$STATE/apply.lock" 180 200; then
-            mv -f "$CONFIG/config.ini.tmp" "$CONFIG/config.ini"
-            _sc_rc=$?
-            # auto_load=0 要同步 disable_autoload，否则下次开机仍会自动加载
+        _sc_mark_ok=1
+        if cfg_preserve_stats "$CONFIG/config.ini.tmp"; then
+            # mv 失败必须报错：以前无条件往下走，配置没换新却回 "saved"
+            if ! mv -f "$CONFIG/config.ini.tmp" "$CONFIG/config.ini"; then
+                rm -f "$CONFIG/config.ini.tmp" 2>/dev/null
+                echo "write failed"
+                exit 1
+            fi
+            _sc_rc=0
+            # auto_load=0 要同步 disable_autoload，否则下次开机仍会自动加载。
+            # 标记同步失败同样不能报成功：否则界面显示已保存，重启后开关却按旧值生效。
             _sc_auto=""
             while IFS= read -r _sc_l || [ -n "$_sc_l" ]; do
                 case "$_sc_l" in auto_load=*) _sc_auto=${_sc_l#*=} ;; esac
             done < "$CONFIG/config.ini" 2>/dev/null
             case "$_sc_auto" in
-                0) touch "$MODDIR/disable_autoload" 2>/dev/null ;;
-                1) rm -f "$MODDIR/disable_autoload" 2>/dev/null ;;
+                0) touch "$MODDIR/disable_autoload" 2>/dev/null || _sc_mark_ok=0 ;;
+                1) rm -f "$MODDIR/disable_autoload" 2>/dev/null || _sc_mark_ok=0 ;;
             esac
-            lock_release "$STATE/apply.lock"
         else
             _sc_rc=1
         fi
         [ "$_sc_rc" = "0" ] || { echo "busy"; exit 1; }
+        [ "$_sc_mark_ok" = "1" ] || { echo "config saved but autoload marker sync failed"; exit 1; }
         echo "saved"
         ;;
     set_file)
@@ -887,7 +1072,11 @@ case "$1" in
         else
             : > "$CONFIG/$2.txt.tmp" || { rm -f "$CONFIG/$2.txt.tmp"; echo "write failed"; exit 1; }
         fi
-        mv -f "$CONFIG/$2.txt.tmp" "$CONFIG/$2.txt"
+        if ! mv -f "$CONFIG/$2.txt.tmp" "$CONFIG/$2.txt"; then
+            rm -f "$CONFIG/$2.txt.tmp" 2>/dev/null
+            echo "write failed"
+            exit 1
+        fi
         echo "saved"
         ;;
     set_bundle)
@@ -967,24 +1156,33 @@ case "$1" in
             echo "rejected: $_bad"
             exit 1
         fi
+        cfg_preserve_stats "$_dir/config.ini" || { echo "stats merge failed"; exit 1; }
         _old="$CONFIG/.bundle.old.$$"
         rm -rf "$_old"; mkdir -p "$_old" 2>/dev/null || { rm -rf "$_dir"; echo "tmp dir failed"; exit 1; }
-        for _n in $_names; do [ -f "$CONFIG/$_n" ] && cp -f "$CONFIG/$_n" "$_old/$_n" 2>/dev/null; done
+        for _n in $_names; do
+            if [ -e "$CONFIG/$_n" ]; then
+                [ -f "$CONFIG/$_n" ] && cp -p "$CONFIG/$_n" "$_old/$_n" 2>/dev/null &&
+                    cmp -s "$CONFIG/$_n" "$_old/$_n" && touch "$_old/$_n.existed" || {
+                        echo "backup failed: $_n; recovery: $_old"; rm -rf "$_dir"; exit 1;
+                    }
+            fi
+        done
         _moved=""
         for _n in $_names; do
             if mv -f "$_dir/$_n" "$CONFIG/$_n" 2>/dev/null; then
                 _moved="$_moved $_n"
             else
                 for _r in $_moved; do
-                    if [ -f "$_old/$_r" ]; then
-                        cp -f "$_old/$_r" "$CONFIG/$_r" 2>/dev/null
+                    if [ -f "$_old/$_r.existed" ]; then
+                        cp -p "$_old/$_r" "$CONFIG/$_r.restore.$$" 2>/dev/null &&
+                            mv -f "$CONFIG/$_r.restore.$$" "$CONFIG/$_r" || echo "restore failed: $_r; recovery: $_old"
                     else
                         # 失败前新建的文件没有旧备份，回滚时要删除，不能留下半套配置
                         rm -f "$CONFIG/$_r" 2>/dev/null
                     fi
                 done
-                rm -rf "$_dir" "$_old"
-                echo "write failed: $_n"
+                rm -rf "$_dir"
+                echo "write failed: $_n; recovery: $_old"
                 exit 1
             fi
         done
@@ -997,19 +1195,42 @@ case "$1" in
         esac
         echo "saved"
         ;;
+    switches_apply)
+        # 只应用两个内核开关（BL 视图 / 属性区重写）。保存配置后调用它，不必跑整轮 apply：
+        # 这两个开关只是往 /sys/module/.../parameters 写一个字节，成本远低于规则重建。
+        _sw_rc=0; _sw_msg=""
+        _sw_bh=$(cfg_get kernel_bl_hide 0); case "$_sw_bh" in 0|1) ;; *) _sw_bh=0 ;; esac
+        _sw_ps=$(cfg_get prop_spoof 0);     case "$_sw_ps" in 0|1) ;; *) _sw_ps=0 ;; esac
+        prop_targets_seed >/dev/null 2>&1 || true
+        if [ -e /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide ]; then
+            printf '%s\n' "$_sw_bh" > /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide 2>/dev/null || _sw_rc=1
+        elif [ "$_sw_bh" = "1" ]; then
+            _sw_msg="$_sw_msg kernel_bl_hide=unsupported"; _sw_rc=1
+        fi
+        if [ -e /sys/module/susfs_guard_lkm/parameters/prop_spoof ]; then
+            printf '%s\n' "$_sw_ps" > /sys/module/susfs_guard_lkm/parameters/prop_spoof 2>/dev/null || _sw_rc=1
+        elif [ "$_sw_ps" = "1" ]; then
+            _sw_msg="$_sw_msg prop_spoof=unsupported"; _sw_rc=1
+        fi
+        _sw_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null)
+        _sw_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
+        printf 'kernel_bl_hide=%s prop_spoof=%s\n' "$_sw_bh" "$_sw_ps"
+        [ -n "$_sw_bl" ] && printf 'bl_status=%s\n' "$_sw_bl"
+        [ -n "$_sw_pp" ] && printf 'prop_status=%s\n' "$_sw_pp"
+        [ -n "$_sw_msg" ] && printf 'unsupported:%s\n' "$_sw_msg"
+        exit $_sw_rc
+        ;;
     set_stats)
         # 关于页的匿名统计开关：单独入口，切换即生效（无需再点「保存并应用」）
         case "${2:-}" in 0|1) ;; *) echo "bad value"; exit 1 ;; esac
+        lock_acquire "$STATE/apply.lock" 180 200 || { echo "apply busy"; exit 1; }
+        trap 'lock_release "$STATE/apply.lock"' EXIT
         mkdir -p "$CONFIG" 2>/dev/null
-        _ss="$CONFIG/config.ini"
-        cfg_ensure 2>/dev/null
-        [ -f "$_ss" ] || : > "$_ss"
-        sed -i "/^anonymous_stats=/d" "$_ss" 2>/dev/null
-        # 末行没有换行符时先补一个，否则新键会黏到上一行（config.ini 可能被手改过）
-        if [ -s "$_ss" ] && [ -n "$(tail -c 1 "$_ss" 2>/dev/null)" ]; then
-            printf '\n' >> "$_ss" 2>/dev/null
-        fi
-        printf 'anonymous_stats=%s\n' "$2" >> "$_ss" 2>/dev/null || { echo "write failed"; exit 1; }
+        cfg_ensure
+        [ -f "$CONFIG/config.ini" ] || : > "$CONFIG/config.ini"
+        cfg_stage_key "$CONFIG/config.ini" anonymous_stats "$2" || { echo "write failed"; exit 1; }
+        lock_release "$STATE/apply.lock"
+        trap - EXIT
         if [ "$2" = "0" ]; then
             # 关闭立即撤销本地 token，之后不再请求
             rm -f "$(stats_token_file)" 2>/dev/null
@@ -1035,7 +1256,9 @@ case "$1" in
         esac
         # 写入独立标记文件，而不是 config.ini：
         # 这样 set_config / set_bundle 这类通用配置写入器无法绕过前端的强制确认
-        set_force_bl "$3"
+        lock_acquire "$STATE/apply.lock" 180 200 || exit 1
+        trap 'lock_release "$STATE/apply.lock"' EXIT
+        set_force_bl "$3" || exit 1
         # 清理旧版写在 config.ini 里的同键，避免两处取值不一致
         if [ -f "$CONFIG/config.ini" ]; then
             sed -i "/^$2=/d" "$CONFIG/config.ini" 2>/dev/null

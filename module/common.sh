@@ -25,20 +25,16 @@ _susfs_detect() {
         _SUSFS_KIND=lkm
         return 0
     fi
-    _sd_proc_dir=/proc
-    [ "${SUSFS_TEST_HOOK:-0}" = "1" ] && [ -n "${SUSFS_PROC_DIR:-}" ] && _sd_proc_dir="$SUSFS_PROC_DIR"
     for _sd_b in "$(find_susfs_bin 2>/dev/null)" "$(find_susfs_backup 2>/dev/null)"; do
         [ -n "$_sd_b" ] && [ -x "$_sd_b" ] || continue
-        # 仅"show version 成功"不足以证明是可用后端：要求有版本/特性输出，且内核确实暴露了接口节点
-        "$_sd_b" show version >/dev/null 2>&1 || continue
-        _sd_v=$("$_sd_b" show variant 2>/dev/null)
-        _sd_f=$("$_sd_b" show enabled_features 2>/dev/null)
-        [ -n "$_sd_v" ] || [ -n "$_sd_f" ] || continue
-        _sd_node=0
-        for _sd_p in "$_sd_proc_dir/susfs_path" "$_sd_proc_dir/susfs_hide_mounts" "$_sd_proc_dir/susfs_map" "$_sd_proc_dir/susfs_avc_spoof"; do
-            [ -e "$_sd_p" ] && { _sd_node=1; break; }
-        done
-        [ "$_sd_node" = "1" ] || continue
+        # Native prctl backends need no fork proc nodes. Validate the handshake, not exit=0.
+        _sd_ver=$("$_sd_b" show version 2>/dev/null) || continue
+        printf '%s\n' "$_sd_ver" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([-.+_][A-Za-z0-9._+-]+)?$' || continue
+        _sd_v=$("$_sd_b" show variant 2>/dev/null) || _sd_v=""
+        _sd_f=$("$_sd_b" show enabled_features 2>/dev/null) || _sd_f=""
+        case "$_sd_v" in GKI|NON-GKI|NON_GKI) ;;
+            *) printf '%s\n' "$_sd_f" | grep -Eq '^CONFIG_KSU_SUSFS_[A-Z0-9_]+(=y)?$' || continue ;;
+        esac
         _SUSFS_KIND=builtin
         return 0
     done
@@ -571,9 +567,26 @@ cfg_get() {
         esac
     done < "$_f"
     # 去掉行内注释与尾随空白（空格 / TAB / CR）；有界循环 + 变化检测，避免空模式死循环。
-    # 只剥「空白 + #」：uname 版本串本身就长这样（"#1 SMP PREEMPT"），按第一个 # 切会把值切空
+    # 只剥「空白 + #」：uname 版本串本身就长这样（"#1 SMP PREEMPT"），按第一个 # 切会把值切空。
+    # 空格与 TAB 必须同等对待：cfg_load 用 sed 剥 [[:space:]]#，而这里曾只认空格，
+    # 同一个 "1<TAB># c" 会被 cfg_get 读成 "1<TAB># c"、被 cfg_load 读成 "1"（audit）。
     case "$_v" in
-        *" #"*) _v=${_v%%" #"*} ;;
+        *"#"*)
+            _ov=""
+            _oc=0
+            while [ -n "$_v" ] && [ "$_oc" -lt 512 ]; do
+                _oc=$((_oc + 1))
+                _c=${_v%"${_v#?}"}
+                _v=${_v#?}
+                if [ "$_c" = " " ] || [ "$_c" = "$_CFG_TAB" ]; then
+                    case "$_v" in
+                        "#"*) break ;;
+                    esac
+                fi
+                _ov="$_ov$_c"
+            done
+            _v=$_ov
+            ;;
     esac
     _i=0
     while [ "$_i" -lt 16 ]; do
@@ -612,6 +625,9 @@ cfg_load() {
             avc_spoof) avc_spoof=$_v ;;
             replace_rules) replace_rules=$_v ;;
             hide_ksu_loop) hide_ksu_loop=$_v ;;
+            use_fork_lkm) use_fork_lkm=$_v ;;
+            kernel_bl_hide) kernel_bl_hide=$_v ;;
+            prop_spoof) prop_spoof=$_v ;;
             hide_revanced) hide_revanced=$_v ;;
             hide_custom_rom) hide_custom_rom=$_v ;;
             hide_compat_matrix) hide_compat_matrix=$_v ;;
@@ -779,7 +795,7 @@ cfg_force_bl() {
     _p="$STATE/force_bl_unlocked"
     if [ -f "$_p" ]; then
         _v=""
-        read -r _v < "$_p" 2>/dev/null
+        read -r _v  2>/dev/null < "$_p"
         case "$_v" in
             0|1) printf '%s' "$_v"; return 0 ;;
         esac
@@ -789,9 +805,8 @@ cfg_force_bl() {
     _old=$(cfg_get force_bl_unlocked "")
     case "$_old" in
         0|1)
-            set_force_bl "$_old"
-            [ -f "$CONFIG/config.ini" ] && sed -i "/^force_bl_unlocked=/d" "$CONFIG/config.ini" 2>/dev/null
-            printf '%s' "$_old"
+            cfg_purge_reserved >/dev/null || return 1
+            cat "$STATE/force_bl_unlocked"
             return 0
             ;;
     esac
@@ -800,13 +815,14 @@ cfg_force_bl() {
 
 set_force_bl() {
     mkdir -p "$STATE" 2>/dev/null
-    printf '%s\n' "$1" > "$(bl_force_flag_path)" 2>/dev/null
+    printf '%s\n' "$1" > "$STATE/force_bl_unlocked.tmp.$$" 2>/dev/null &&
+        mv -f "$STATE/force_bl_unlocked.tmp.$$" "$(bl_force_flag_path)"
 }
 
 _cf_state() {
     [ -f "$_CFS" ] || { printf unknown; return 0; }
     _v=""
-    read -r _v < "$_CFS" 2>/dev/null
+    read -r _v  2>/dev/null < "$_CFS"
     case "$_v" in ok|modified) printf '%s' "$_v" ;; *) printf unknown ;; esac
 }
 
@@ -1528,7 +1544,7 @@ lock_acquire() {
 
     mkdir -p "$STATE" 2>/dev/null
     _bid=""
-    read -r _bid < "${PROC_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null
+    read -r _bid  2>/dev/null < "${PROC_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 
     _mutex="$STATE/.lock.mutex"
     _i=0
@@ -1540,7 +1556,7 @@ lock_acquire() {
             _reclaim=0
             if [ -e "$_lk" ]; then
                 _line=""
-                read -r _line < "$_lk/pid" 2>/dev/null
+                read -r _line  2>/dev/null < "$_lk/pid"
                 _lk_pid=${_line%% *}
                 _lk_bid=${_line##* }
                 case "$_lk_pid" in ''|*[!0-9]*) _lk_pid="" ;; esac
@@ -1573,7 +1589,7 @@ lock_acquire() {
                 # 二次确认自己确实是持有者：并发下 pid 文件可能被别的进程覆盖，
                 # 此时应当放手重来而不是直接返回成功（否则两个进程同时进临界区）
                 _own_check=""
-                read -r _own_check _ < "$_lk/pid" 2>/dev/null
+                read -r _own_check _  2>/dev/null < "$_lk/pid"
                 rm -rf "$_mutex" 2>/dev/null
                 [ "$_own_check" = "$$" ] && return 0
             else
@@ -1582,7 +1598,7 @@ lock_acquire() {
         else
             # mutex 被别人占着：按三条规则回收陈旧 mutex
             _mo=""
-            read -r _mo < "$_mutex/pid" 2>/dev/null
+            read -r _mo  2>/dev/null < "$_mutex/pid"
             _mnow=$(date +%s 2>/dev/null)
             _mmt=$(stat -c %Y "$_mutex" 2>/dev/null)
             _mage=0
@@ -1631,7 +1647,7 @@ real_kernel_release() {
     _pv=${PROC_VERSION_FILE:-/proc/version}
     if [ -r "$_pv" ]; then
         _pv_line=""
-        read -r _pv_line < "$_pv" 2>/dev/null
+        read -r _pv_line  2>/dev/null < "$_pv"
         # 取第 3 个字段（uname -v 之后的 release），原来的 awk 换掉，省一次进程启动
         set -- $_pv_line
         _rk=${3:-}
@@ -1872,7 +1888,7 @@ hide_list_has() {
 cap_ok() {
     _cap_f="$STATE/$CAPS_FILE_NAME"
     _cap_bid=""
-    read -r _cap_bid < /proc/sys/kernel/random/boot_id 2>/dev/null
+    read -r _cap_bid  2>/dev/null < /proc/sys/kernel/random/boot_id
     # LKM 装载状态也要参与判定：未加载时判定出的 0 不能留到加载之后
     _cap_lk=0
     [ -d /sys/module/susfs_guard_lkm ] && _cap_lk=1
@@ -2490,6 +2506,9 @@ cfg_ensure_missing_keys() {
         esac
         _ck_k=${_ck_l%%=*}
         grep -q "^$_ck_k=" "$_ck_cfg" 2>/dev/null && continue
+        if [ -s "$_ck_cfg" ] && [ -n "$(tail -c 1 "$_ck_cfg")" ]; then
+            printf '\n' >> "$_ck_cfg" || return 1
+        fi
         if printf '%s\n' "$_ck_l" >> "$_ck_cfg" 2>/dev/null; then
             _ck_added=$((_ck_added + 1))
         fi
@@ -2553,4 +2572,142 @@ load_guard_begin() {
 
 load_guard_ok() {
     rm -f "$STATE/load_attempts" 2>/dev/null
+}
+
+# ---- 1.3.3：fork LKM 自选开关 ----
+# 发行包同时带官方 ver2.3.0 与 fork 版（含 /proc/susfs_path add_loop）：
+#   lib/susfs_guard_lkm-<kmi>.ko        官方，默认使用
+#   lib/fork/susfs_guard_lkm-<kmi>.ko   fork，use_fork_lkm=1 时优先
+# fork 版加载失败会自动回退官方版，并把原因写进 load.log。
+lkm_fork_path() {
+    printf '%s' "$MODDIR/lib/fork/susfs_guard_lkm-$1.ko"
+}
+
+# 输出最终要加载的 .ko 路径；fork 可用且开关打开时返回 fork 版
+lkm_pick_ko() {
+    _lp_kmi=$1
+    _lp_official="$MODDIR/lib/susfs_guard_lkm-$_lp_kmi.ko"
+    _lp_fork=$(lkm_fork_path "$_lp_kmi")
+    if [ "${use_fork_lkm:-0}" = "1" ] && [ -s "$_lp_fork" ]; then
+        printf '%s' "$_lp_fork"
+    else
+        printf '%s' "$_lp_official"
+    fi
+}
+
+# ---- 1.3.3：清理写进 config.ini 的保留键 ----
+# force_bl_unlocked 只能由 ctl.sh set_flag 写到 state/ 下（避免被通用配置写入器绕过确认）。
+# 早期模板把它放进了 config.ini.default，导致 WebUI 保存整份配置时被校验拒绝：
+#   rejected: config: line N: reserved key force_bl_unlocked
+cfg_purge_reserved() (
+    if [ "${1:-}" != locked ]; then
+        lock_acquire "$STATE/apply.lock" 180 200 || return 1
+        trap 'lock_release "$STATE/apply.lock"' EXIT
+    fi
+    _pr_f="$CONFIG/config.ini"
+    [ -f "$_pr_f" ] || return 0
+    grep -q '^force_bl_unlocked=' "$_pr_f" || return 0
+    _pr_state=$(cat "$STATE/force_bl_unlocked" 2>/dev/null) || _pr_state=""
+    case "$_pr_state" in
+        0|1) ;;
+        *) _pr_v=$(cfg_get force_bl_unlocked 0)
+           case "$_pr_v" in 0|1) ;; *) _pr_v=0 ;; esac
+           set_force_bl "$_pr_v" || return 1 ;;
+    esac
+    sed '/^force_bl_unlocked=/d' "$_pr_f" > "$_pr_f.migrate.$$" &&
+        mv -f "$_pr_f.migrate.$$" "$_pr_f"
+)
+
+# Caller holds apply.lock; generic writes do not own the live statistics preference.
+cfg_preserve_stats() {
+    _ps_value=$(cfg_get anonymous_stats 1)
+    case "$_ps_value" in 0|1) ;; *) _ps_value=1 ;; esac
+    cfg_stage_key "$1" anonymous_stats "$_ps_value"
+}
+
+cfg_stage_key() {
+    awk -v key="$2" -v value="$3" '
+        index($0, key "=") == 1 { next }
+        { print }
+        END { print key "=" value }
+    ' "$1" > "$1.key.$$" && mv -f "$1.key.$$" "$1"
+}
+
+# Experimental fork-only proc view; independent of force_bl_unlocked and Android properties.
+apply_kernel_bl_hide() {
+    _bh_want=${kernel_bl_hide:-0}
+    case "$_bh_want" in 0|1) ;; *) echo "[!] kernel_bl_hide must be 0 or 1"; return 1 ;; esac
+    _bh_param=/sys/module/susfs_guard_lkm/parameters/kernel_bl_hide
+    if [ ! -e "$_bh_param" ]; then
+        [ "$_bh_want" = 0 ] && return 0
+        echo "[!] 当前内核模块未提供 kernel_bl_hide；请求未生效"
+        return 1
+    fi
+    if ! { printf '%s\n' "$_bh_want" > "$_bh_param"; } 2>/dev/null; then
+        echo "[!] kernel_bl_hide 写入失败；请求未生效"
+        return 1
+    fi
+    _bh_got=$(cat "$_bh_param" 2>/dev/null)
+    case "$_bh_got" in Y|y|1) _bh_got=1 ;; N|n|0) _bh_got=0 ;; esac
+    if [ "$_bh_got" != "$_bh_want" ]; then
+        echo "[!] kernel_bl_hide 回读不匹配"
+        return 1
+    fi
+    echo "[i] kernel_bl_hide=$_bh_got（全局 proc 视图，不改变真实 BL/硬件证明）"
+    return 0
+}
+
+# Property-area rewrite (fork-only LKM layer). /proc/cmdline and device-tree are generated on
+# every read, so proc hooks reach them; properties are served from the page cache of
+# /dev/__properties__/*, which only the LKM can reach. Target values live in
+# config/prop_spoof.conf (flat key = value); a missing file keeps the LKM defaults.
+# 目标值文件：缺失时按注释模板创建。文件里的键决定"改成什么"，config.ini 里的 prop_spoof
+# 决定"要不要改"——两者分开，恢复默认配置时不会把用户填的目标值一起清掉。
+prop_targets_seed() {
+    _pt="$CONFIG/prop_spoof.conf"
+    [ -f "$_pt" ] && return 0
+    mkdir -p "$CONFIG" 2>/dev/null
+    cat > "$_pt" 2>/dev/null <<'EOF'
+# 属性区重写的目标值（key = value）；缺键 = 该属性保持原值（fail-open）。
+# 值必须与 keystore 层实际签发的证书一致，否则属性与申请对不上。
+# verifiedbootstate   = green
+# flash.locked        = 1
+# vbmeta.device_state = locked
+# partition_verified  = 1
+# vbmeta.digest       = <sha256，对应 KeyDescription.verifiedBootHash>
+# security_patch      = <YYYY-MM-DD>
+# vendor_patch        = <YYYY-MM-DD>
+# boot_patch          = <YYYY-MM-DD>
+# manufacturer        = <OEM>
+EOF
+    return 0
+}
+
+apply_prop_spoof() {
+    prop_targets_seed
+    _ps_want=${prop_spoof:-0}
+    case "$_ps_want" in 0|1) ;; *) echo "[!] prop_spoof must be 0 or 1"; return 1 ;; esac
+    _ps_param=/sys/module/susfs_guard_lkm/parameters/prop_spoof
+    if [ ! -e "$_ps_param" ]; then
+        [ "$_ps_want" = 0 ] && return 0
+        echo "[!] 当前内核模块未提供 prop_spoof；请求未生效"
+        return 1
+    fi
+    if ! { printf '%s\n' "$_ps_want" > "$_ps_param"; } 2>/dev/null; then
+        echo "[!] prop_spoof 写入失败；请求未生效"
+        return 1
+    fi
+    _ps_got=$(cat "$_ps_param" 2>/dev/null)
+    case "$_ps_got" in Y|y|1) _ps_got=1 ;; N|n|0) _ps_got=0 ;; esac
+    if [ "$_ps_got" != "$_ps_want" ]; then
+        echo "[!] prop_spoof 回读不匹配"
+        return 1
+    fi
+    if [ "$_ps_got" = 1 ]; then
+        _ps_cnt=$(sed -n 's/^records=//p' /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
+        echo "[i] prop_spoof=1（属性区重写 ${_ps_cnt:-0} 条；不改变真实 BL/硬件证明）"
+    else
+        echo "[i] prop_spoof=0"
+    fi
+    return 0
 }
