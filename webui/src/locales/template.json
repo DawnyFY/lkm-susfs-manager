@@ -178,6 +178,7 @@
   "wizard.misc.stats.sub": "",
   "wizard.done.title": "",
   "wizard.done.body": "",
+  "wizard.done.stats_failed": "配置已保存，但匿名统计开关写入失败：{e}",
   "wizard.done.integrity": "",
   "wizard.done.next": "",
   "about.wizard": "",

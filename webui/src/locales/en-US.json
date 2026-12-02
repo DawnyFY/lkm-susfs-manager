@@ -178,6 +178,7 @@
   "wizard.misc.stats.sub": "Uploads a random install_id, version and kernel only",
   "wizard.done.title": "Done",
   "wizard.done.body": "Saved. {n} rules in effect.",
+  "wizard.done.stats_failed": "Config saved, but the anonymous-stats switch failed to write: {e}",
   "wizard.done.integrity": "Integrity",
   "wizard.done.next": "Fine-tune in Config, check results in Status.",
   "about.wizard": "Setup wizard",

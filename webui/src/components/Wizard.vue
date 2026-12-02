@@ -98,15 +98,22 @@ async function applyNow(): Promise<void> {
     await withBusy(async () => {
       try {
         await writeConfig();
-        // 匿名统计走独立入口：ctl.sh set_stats 会写 config 并撤销本地 token（M2）
+        // 匿名统计走独立入口：ctl.sh set_stats 会写 config 并撤销本地 token（M2）。
+        // 它是附属操作，失败不该把已落盘的配置判成失败；但也不能像以前那样先记错误、
+        // 紧接着又弹「完成」——配置确实保存了，统计开关却没写进去，用户必须知道。
+        let statsFailed = "";
         try {
           await setStats(statsOn.value);
         } catch (e) {
-          err.value = (e as Error).message;
+          statsFailed = (e as Error).message;
         }
         await refreshStatus();
         step.value = STEP_TOTAL - 1;
-        setBanner("ok", t("wizard.done.body", { n: state.status.rules || "0" }));
+        if (statsFailed) {
+          setBanner("err", t("wizard.done.stats_failed", { e: statsFailed }), 8000);
+        } else {
+          setBanner("ok", t("wizard.done.body", { n: state.status.rules || "0" }));
+        }
       } catch (e) {
         err.value = (e as Error).message;
         setBanner("err", err.value);

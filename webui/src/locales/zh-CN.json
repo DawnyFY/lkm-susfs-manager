@@ -178,6 +178,7 @@
   "wizard.misc.stats.sub": "只上传随机 install_id、版本与内核版本，可在关于页关闭",
   "wizard.done.title": "完成",
   "wizard.done.body": "已保存配置，当前规则 {n} 条。",
+  "wizard.done.stats_failed": "配置已保存，但匿名统计开关写入失败：{e}",
   "wizard.done.integrity": "完整性",
   "wizard.done.next": "之后可以在「配置」页细调，「状态」页查看加载结果。",
   "about.wizard": "配置向导",
