@@ -5,6 +5,9 @@ set -u
 ROOT="$1"
 [ -f "$ROOT/module/module.prop" ] || ROOT="$(dirname "$ROOT")"
 export PATH="/usr/bin:/bin:/c/Python314:$PATH"
+# 兼容只装了 python3 的环境（CI 与多数 Linux 发行版都没有 python 别名）
+PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
+[ -n "$PY" ] || { echo "SKIP  找不到 python3/python"; exit 0; }
 fail=0
 chk() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 expect=[$3] got=[$2]"; fail=1; fi; }
 
@@ -18,7 +21,7 @@ mkdir -p "$T/module" "$T/docs" "$T/dist" "$T/module/lib/symbols"
 printf "version=9.9.9\nversionCode=99\n" > "$T/module/module.prop"
 printf "hello\n" > "$T/a.txt"
 cp -a "$ROOT/tools/check_release_notes.py" "$ROOT/tools/check_no_crlf.py" "$T/"
-python - "$TW" <<'EOP'
+"$PY" - "$TW" <<'EOP'
 import hashlib, sys, zipfile, pathlib
 t = pathlib.Path(sys.argv[1])
 z = t / "dist/susfs_allinone-9.9.9.zip"
@@ -42,12 +45,12 @@ txt = "产物 {:,} B / `{}` / manifest `{}…`（{} 文件）\n".format(size, sh
 (t / "good.txt").write_text(txt, encoding="utf-8")
 EOP
 
-run() { python "$TW/check_release_notes.py" "$TW" >/dev/null 2>&1; echo $?; }
+run() { "$PY" "$TW/check_release_notes.py" "$TW" >/dev/null 2>&1; echo $?; }
 chk "基准通过" "$(run)" "0"
 
 for m in size sha manifest files wipe; do
     cp "$T/good.txt" "$T/docs/RELEASE_NOTES_999.md"
-    python - "$TW" "$m" <<'EOP'
+    "$PY" - "$TW" "$m" <<'EOP'
 import re, sys, pathlib
 t, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
 p = t / "docs/RELEASE_NOTES_999.md"
@@ -68,7 +71,7 @@ EOP
 done
 
 printf "abc\r\n" > "$T/module/lib/symbols/android15-6.6.symbols"
-chk "带 CR 的 .symbols 被 CRLF 门禁抓" "$(python "$TW/check_no_crlf.py" "$TW" 2>&1 | grep -c CR)" "1"
+chk "带 CR 的 .symbols 被 CRLF 门禁抓" "$("$PY" "$TW/check_no_crlf.py" "$TW" 2>&1 | grep -c CR)" "1"
 printf "abc\n" > "$T/module/lib/symbols/android15-6.6.symbols"
 chk "LF 的 .symbols 放行" "$?" "0"
 

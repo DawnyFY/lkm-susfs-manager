@@ -53,9 +53,14 @@ jobs:
 
       - name: Offline unit tests
         run: |
+          # 按脚本自身的 shebang 选解释器：部分用例是 bash（用 set -o pipefail），
+          # 用 sh 跑会在 dash 上直接报 "Illegal option -o pipefail"。
           for t in tools/test_*.sh; do
             echo "== $t"
-            sh "$t" "$PWD"
+            case "$(head -n1 "$t")" in
+              *bash*) bash "$t" "$PWD" ;;
+              *) sh "$t" "$PWD" ;;
+            esac
           done
 
       - name: Validate update.json

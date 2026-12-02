@@ -54,6 +54,12 @@ test "$(cfg_get anonymous_stats)" = 1
 sh "$M/ctl.sh" set_bundle "$payload" >/dev/null
 test "$(cfg_get anonymous_stats)" = 1
 echo 'PASS C5 dedicated opt-in and opt-out remain functional'
+# fork 1 会校验「本机 KMI 确有 fork 包」，原用例依赖宿主 uname -r（WSL 的 6.6.87 匹配不到
+# 任何 android KMI）→ 在无设备环境里必然失败。这里把 KMI 选择固定住，测的是写配置逻辑本身。
+mkdir -p "$M/lib/fork"
+printf 'x' > "$M/lib/fork/susfs_guard_lkm-android15-6.6.ko"
+printf 'select_kmi() { printf %%s android15-6.6; }\n' > "$M/kmi.sh"
+printf '\nreal_kernel_release() { printf %%s 6.6.77-android15; }\n' >> "$M/common.sh"
 sh "$M/ctl.sh" fork 1 >/dev/null
 test "$(cfg_get use_fork_lkm)" = 1
 test -d "$CONFIG"

@@ -13,7 +13,10 @@ command -v node >/dev/null 2>&1 || { echo "需要 node"; exit 1; }
 command -v npm >/dev/null 2>&1 || { echo "需要 npm"; exit 1; }
 
 # 构建前先算源码指纹：构建中途失败时不会把新指纹盖到旧产物上
-STAMP=$(python "$ROOT/tools/webui_fingerprint.py" "$UI") || { echo "指纹计算失败"; exit 1; }
+# 兼容只装了 python3 的环境（CI 与多数发行版没有 python 别名）
+PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
+[ -n "$PY" ] || { echo "需要 python3"; exit 1; }
+STAMP=$("$PY" "$ROOT/tools/webui_fingerprint.py" "$UI") || { echo "指纹计算失败"; exit 1; }
 
 # 备份上一份产物：vite 构建开始时会清空 outDir，失败后不能留下残缺目录
 BAK="$ROOT/.webui-backup.$$"
