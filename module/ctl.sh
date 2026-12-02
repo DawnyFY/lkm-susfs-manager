@@ -890,7 +890,12 @@ case "$1" in
         lock_acquire "$STATE/apply.lock" 180 200 || exit 1
         trap 'lock_release "$STATE/apply.lock"' EXIT
         cfg_purge_reserved locked || exit 1
-        cat "$CONFIG/config.ini" 2>/dev/null
+        # 全新安装（只有 config.ini.default）时以前会 rc=1 且 stdout 为空，
+        # 调用方拿不到任何配置也没法判断是「没装好」还是「读失败」。
+        # 与其它子命令一致：先 ensure 出 config.ini，再读。
+        cfg_ensure 2>/dev/null
+        [ -f "$CONFIG/config.ini" ] || { echo "missing config"; exit 1; }
+        cat "$CONFIG/config.ini"
         ;;
     get_bundle)
         lock_acquire "$STATE/apply.lock" 180 200 || exit 1

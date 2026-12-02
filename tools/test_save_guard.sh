@@ -80,7 +80,16 @@ printf 'spoof_uname_version=#1 SMP PREEMPT\n' > "$M/config/config.ini"
 sharp=$(MODDIR="$M" CONFIG="$M/config" STATE="$M/state" sh -c '. "$MODDIR/common.sh"; cfg_get spoof_uname_version')
 ok "值内 # 不被当注释" "$sharp" "#1 SMP PREEMPT"
 
-# 7) lkm_size 跟随实际候选：fork 开启时取 fork 包
+# 7) get_config 在只有 default 的全新安装上必须自愈，而不是 rc=1 空输出
+rm -f "$M/config/config.ini"
+printf 'auto_load=1\nmarker_from_default=yes\n' > "$M/config/config.ini.default"
+out=$(sh "$M/ctl.sh" get_config 2>&1)
+rc=$?
+ok "get_config 自愈 rc=0" "$rc" "0"
+ok "get_config 返回默认内容" "$(printf '%s' "$out" | grep -c 'marker_from_default=yes')" "1"
+ok "get_config 生成了 config.ini" "$([ -f "$M/config/config.ini" ] && echo yes || echo no)" "yes"
+
+# 8) lkm_size 跟随实际候选：fork 开启时取 fork 包
 printf 'abc' > "$M/lib/susfs_guard_lkm-test.ko"
 printf 'fork-bytes!' > "$M/lib/fork/susfs_guard_lkm-test.ko"
 pick=$(MODDIR="$M" CONFIG="$M/config" STATE="$M/state" use_fork_lkm=1 sh -c '. "$MODDIR/common.sh"; lkm_pick_ko test')
