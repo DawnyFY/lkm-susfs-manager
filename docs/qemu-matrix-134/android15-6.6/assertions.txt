@@ -1,0 +1,17 @@
+QEMU_TEST PASS mounts
+QEMU_TEST PASS loader
+QEMU_TEST PASS module
+QEMU_TEST PASS node
+QEMU_TEST PASS fixtures
+QEMU_TEST PASS initial_absent
+QEMU_TEST PASS add_loop
+QEMU_TEST PASS pending
+QEMU_TEST PASS create_target
+QEMU_TEST PASS resolved
+QEMU_TEST PASS root_visible
+QEMU_TEST PASS app_uid
+QEMU_TEST PASS app_control
+QEMU_TEST PASS app_enoent
+QEMU_TEST PASS app_dirent_hidden
+QEMU_TEST PASS app_child
+QEMU_TEST RESULT=PASS
