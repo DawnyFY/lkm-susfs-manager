@@ -24,5 +24,8 @@ row = f"| {ver} 产物 | {size} B  `{sha}`  manifest `{manifest}`（{len(names)}
 new, n = re.subn(rf"^\| {re.escape(ver)} 产物 \|.*$", row, text, flags=re.M)
 if n == 0:
     new = text.replace(f"| {ver} | ", row + f"\n| {ver} | ", 1)
-doc.write_text(new, encoding="utf-8")
+# 必须显式 LF：Windows 上 write_text 会写成 CRLF，check_no_crlf 会直接拦下，
+# 而这一次是 release_sync.sh 在 Windows 侧跑完才发现（WSL 里跑一直没暴露）。
+with open(doc, "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(new)
 print(row)

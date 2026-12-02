@@ -79,6 +79,29 @@ def _webui_fingerprint() -> str:
     spec.loader.exec_module(mod)
     return mod.fingerprint(os.path.join(os.path.dirname(here), "webui"))
 
+def _js_syntax_check(source: str) -> None:
+    """用 node --check 校验 app.js 语法；无 node 时明确 SKIP（不算通过）。"""
+    import shutil, subprocess, tempfile, os
+    node = shutil.which("node")
+    if not node:
+        print("SKIP: 没有 node，跳过 webroot/assets/app.js 语法检查"
+              "（CI 上有 node，本地可按需安装）")
+        return
+    fd, path = tempfile.mkstemp(suffix=".js")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(source)
+        proc = subprocess.run([node, "--check", path], capture_output=True, text=True)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            fail("webroot/assets/app.js syntax error: " + (detail[0] if detail else "node --check failed"))
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
 def fail(message: str) -> None:
     print(f"FAIL: {message}")
     raise SystemExit(1)
@@ -191,6 +214,12 @@ def main() -> int:
         for token in ("/data/adb/modules/susfs_allinone/ctl.sh",):
             if token not in app:
                 fail(f"webroot/assets/app.js missing control path {token}")
+
+        # 真的做一次 JS 语法检查。以前只查字符串 token：把 app.js 追加一行
+        # "this is not valid js(((" 之后，token 全在，门禁照样 OK —— 一个语法坏掉的
+        # bundle 能一路发出去。node --check 是最省事且可信的判据；
+        # 没有 node 的环境（如 WSL）明确报 SKIP，不假装通过。
+        _js_syntax_check(app)
 
         for name in sorted(EXEC_REQUIRED):
             mode = (z.getinfo(name).external_attr >> 16) & 0o777
