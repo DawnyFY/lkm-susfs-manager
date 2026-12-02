@@ -19,8 +19,18 @@ fi
 
 # 2) 先卸载本模块加载的 LKM，再把隐藏名单里的名字摘掉
 #    顺序不能反：模块还在内核里时把它从隐藏名单移除，等于卸载后反而更容易被发现（audit-legacy2 MIN-2）
-if [ -x /data/adb/ksu/bin/ksud ] && [ -d /sys/module/generic_pid_guard ]; then
-    /data/adb/ksu/bin/ksud unload_module generic_pid_guard >/dev/null 2>&1 || true
+# 真机核对（15U / KSU）：`ksud --help` 里没有 unload_module 这个子命令，
+# 只有 `unload`（卸 KernelSU 本身，绝对不能碰）。原来这一行永远失败且被 || true 吞掉，
+# 于是卸载模块后 generic_pid_guard 仍驻留内核、仍留在隐藏名单里。
+# 与 pid_guard.sh 的卸载路径保持一致：先 rmmod，再退到 ksud rmmod。
+if [ -d /sys/module/generic_pid_guard ]; then
+    if command -v rmmod >/dev/null 2>&1 && rmmod generic_pid_guard >/dev/null 2>&1; then
+        log "已卸载 generic_pid_guard（rmmod）"
+    elif [ -x /data/adb/ksu/bin/ksud ] && /data/adb/ksu/bin/ksud rmmod generic_pid_guard >/dev/null 2>&1; then
+        log "已卸载 generic_pid_guard（ksud rmmod）"
+    else
+        log "[!] generic_pid_guard 卸载失败，仍留在内核中"
+    fi
 fi
 if [ ! -d /sys/module/generic_pid_guard ] && [ -e /proc/susfs_hide_modules ]; then
     for n in generic_pid_guard; do
