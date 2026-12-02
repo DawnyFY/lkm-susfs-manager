@@ -2,7 +2,7 @@
 
 | 版本 | 摘要 |
 |---|---|
-| 1.3.4-dev 产物 | 20365896 B  `925d278b7597a0fd4cacf2405e8d62a8a9ba0a6068ef5d34dfeecfabe268fa3d`  manifest `916d2cd334efbdcf3f784eaaab750d1d9a8c30139754ed635a5031c8a7bd6fe1`（68 文件） |
+| 1.3.4-dev 产物 | 20365920 B  `e49c0db6fb4f4243f3968b47a1553d0ace1dc0992c07466e06f7ccfb2b69973c`  manifest `3af8cc6709f4b7751ddfb2d7df23a541535e3c3319e55b933689a9d0f2033bbb`（68 文件） |
 | 1.3.4-dev | **fork LKM 新增 `spoof_prop` 层**：属性区页缓存重写（`ro.boot.*`、`partition.*.verified`，不推进 serial），与 `kernel_bl_hide` 互补——后者只管 `/proc/cmdline` 与 `/proc/device-tree`；`kernel_bl_hide_status` 增加 `devicetree=` 字段；模块侧新增 `prop_spoof` 配置键与 `config/prop_spoof.conf` 覆盖文件 |
 | 1.3.3 | **配置补键**：老配置缺的新键（如 `susfs_log`）在首次 apply 时按默认值补齐，只追加不覆盖；**dmesg 崩溃取证**：pstore 为空时（WARN 不落盘 / 平台走 minidump）把 `cut here`、panic、BUG 的上下文与调用栈存进 `state/crash_dmesg.txt`，新增 `ctl.sh crash_dmesg` 查看 |
 | 1.3.2 | **加载失败不再只有「加载内核失败」**（errno 表 / 已有模块 / 并发 insmod / 内核日志，errno 61 → 强制模块签名）；**上游 LKM 同步 ver2.3.0**（8 个 KMI + loader，符号需求 122~132，清单重算）；**AVC 日志伪装回到原接口**（移除 1.3.0 的 LKM 参数通道，出厂默认 0，升级一次性迁移并还原残留参数）；**/proc/susfs_* 收成 0600**（原先 0777，应用可读到 hide_modules 名单与 AVC 开关）；**新增 susfs_log=0** 压掉新 .ko 的日志噪声；符号级预检 / suggest_kmi / doctor / LKM 掉线看护（默认关）；sus_path 不存在路径不再计入失败；PID 命中统计修复（旧实现恒返回 0）；锁归属二次确认（修双持有） |
