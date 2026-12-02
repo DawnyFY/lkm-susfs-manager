@@ -51,6 +51,13 @@ jobs:
       - name: Check for multi-line literals in shell scripts
         run: python tools/check_multiline_literals.py
 
+      - name: Host unit tests (kernel pure logic)
+        run: |
+          # bl_hide 的两条改写路径抽成了只依赖 string.h 的头文件，可以在 host 上确定性验证；
+          # 分块读截断窗口这条以前只能静态推断，现在有回归守卫。
+          cc -O0 -Wall -Werror -Isource/upstream-lkm/kernel -o /tmp/test_bl_hide tools/test_bl_hide_rewrite.c
+          /tmp/test_bl_hide
+
       - name: Offline unit tests
         run: |
           # 按脚本自身的 shebang 选解释器：部分用例是 bash（用 set -o pipefail），

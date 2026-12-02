@@ -59,55 +59,7 @@ static int bl_bootconfig_return(struct kretprobe_instance *ri, struct pt_regs *r
  * memory_read_from_buffer is, so the rewrite happens on the buffer it just filled: no device-tree
  * memory is written, and a missing symbol means the hook is simply not installed - not a call to
  * address 0, which is what put a device in a boot loop once. */
-static const struct {
-    const char *key;
-    const char *value;
-} bl_dt_rules[] = {
-    { "androidboot.verifiedbootstate", "green" },
-    { "androidboot.flash.locked", "1" },
-    { "androidboot.vbmeta.device_state", "locked" },
-    { "androidboot.device_state", "locked" },
-};
-
-static int bl_dt_is_space(char c)
-{
-    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0;
-}
-
-/* Same-length-in, same-length-out: a shorter value shifts the tail left and the bytes freed at
- * the end become spaces, so no offset into the buffer becomes invalid. */
-static void bl_dt_rewrite(char *buf, size_t len)
-{
-    size_t r, i;
-
-    for (r = 0; r < ARRAY_SIZE(bl_dt_rules); r++) {
-        const char *key = bl_dt_rules[r].key;
-        const char *val = bl_dt_rules[r].value;
-        size_t klen = strlen(key), vlen = strlen(val);
-
-        for (i = 0; i + klen + 1 < len; i++) {
-            size_t start, end, oldlen, shift;
-
-            if (memcmp(buf + i, key, klen) || buf[i + klen] != '=')
-                continue;
-            start = i + klen + 1;
-            for (end = start; end < len && !bl_dt_is_space(buf[end]); end++)
-                ;
-            if (end <= start)
-                break;
-            oldlen = end - start;
-            if (vlen == oldlen) {
-                memcpy(buf + start, val, vlen);
-            } else if (vlen < oldlen) {
-                shift = oldlen - vlen;
-                memcpy(buf + start, val, vlen);
-                memmove(buf + start + vlen, buf + end, len - end);
-                memset(buf + len - shift, ' ', shift);
-            }
-            break;
-        }
-    }
-}
+#include "bl_hide_dt.h"
 
 struct bl_mrb_ctx {
     char *to;
@@ -142,7 +94,7 @@ static int bl_mrb_return(struct kretprobe_instance *ri, struct pt_regs *regs)
     }
     if (!interesting)
         return 0;
-    bl_dt_rewrite(c->to, (size_t)ret);
+    bl_dt_rewrite(c->to, (size_t)ret, sizeof(bl_dt_rules) / sizeof(bl_dt_rules[0]));
     return 0;
 }
 
