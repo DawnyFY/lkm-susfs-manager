@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { getBundle, listKmis, presetPaths, saveBundle, setStats, type PresetPath, type RuleName } from "../api";
+import { applyRules, getBundle, listKmis, presetPaths, saveBundle, setStats, type PresetPath, type RuleName } from "../api";
 import { buildWizardBundle, rulesReady } from "../wizard";
 import { t } from "../i18n";
 import { refreshStatus, setBanner, state, withBusy } from "../store";
@@ -101,6 +101,15 @@ async function applyNow(): Promise<void> {
         // 匿名统计走独立入口：ctl.sh set_stats 会写 config 并撤销本地 token（M2）。
         // 它是附属操作，失败不该把已落盘的配置判成失败；但也不能像以前那样先记错误、
         // 紧接着又弹「完成」——配置确实保存了，统计开关却没写进去，用户必须知道。
+        // 按钮写的是「应用并完成」：只写 config.ini 是不够的，规则必须真的下发到内核。
+        // 以前这里没有 apply，向导走完状态页仍显示未应用，用户在界面上看不出区别。
+        const r = await applyRules();
+        const detail = (r.stdout || r.stderr || "").trim();
+        if (r.code !== 0 && r.code !== 5) {
+          throw new Error(detail || t("status.command_failed", { code: r.code }));
+        }
+        const applyPartial = r.code === 5;
+
         let statsFailed = "";
         try {
           await setStats(statsOn.value);
@@ -109,7 +118,9 @@ async function applyNow(): Promise<void> {
         }
         await refreshStatus();
         step.value = STEP_TOTAL - 1;
-        if (statsFailed) {
+        if (applyPartial) {
+          setBanner("info", t("msg.partial") + (detail ? " · " + detail : ""), 8000);
+        } else if (statsFailed) {
           setBanner("err", t("wizard.done.stats_failed", { e: statsFailed }), 8000);
         } else {
           setBanner("ok", t("wizard.done.body", { n: state.status.rules || "0" }));

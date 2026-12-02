@@ -8,7 +8,24 @@ function escapeRe(s: string): string {
 export function getIni(text: string, key: string, fallback = ""): string {
   const re = new RegExp("^" + escapeRe(key) + "=(.*)$", "m");
   const m = String(text || "").match(re);
-  return m ? m[1].trim() : fallback;
+  if (!m) return fallback;
+  // 与后端 cfg_get 对齐：剥掉「空白 + #」之后的行内注释。
+  // 否则 auto_load=1 # off 在界面读成 "1 # off"（显示为关），后端读成 1（实际开），
+  // 用户一保存就把 0 写回去。值本身以 # 开头（#1 SMP PREEMPT）不受影响。
+  return m[1].replace(/[ \t]#.*$/, "").trim();
+}
+
+// 缺键时的默认值，必须与 module/config/config.ini.default 一致。
+// 曾经非布尔键以外一律回退空串，isOn("")===false，于是「设备上缺这个键」
+// 被当成「用户关掉了」：打开配置页随便保存一次，默认开启的功能就被写成 0。
+export const BOOL_DEFAULT_ON = new Set(["auto_load", "hide_sus_mnts", "skip_detection_paths"]);
+
+export function configDefault(key: string): string {
+  if (key === "watchdog_minutes" || key === "replace_rules") return "0";
+  if (["manager_name", "fake_cmdline_value", "force_kmi", "spoof_uname_release", "spoof_uname_version"].includes(key)) {
+    return "";
+  }
+  return BOOL_DEFAULT_ON.has(key) ? "1" : "0";
 }
 
 export function setIni(text: string, key: string, value: string): string {

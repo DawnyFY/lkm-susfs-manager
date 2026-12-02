@@ -14,7 +14,7 @@ import {
   type RuleName,
 } from "../api";
 import { t } from "../i18n";
-import { countRules, getIni, setIni } from "../ini";
+import { configDefault, countRules, getIni, setIni } from "../ini";
 import { applyRules, getPropTargets, setPropTargets } from "../api";
 import { refreshStatus, runSerial, setBanner, state, withBusy } from "../store";
 import Sheet from "./Sheet.vue";
@@ -91,6 +91,10 @@ const kmiOpen = ref(false);
 const ruleTab = ref<"sus_path" | "sus_path_loop" | "hide_modules" | "skip_hide" | "advanced">("sus_path");
 const ready = ref(false);
 
+function defaultFor(key: string): string {
+  return configDefault(key);
+}
+
 function isOn(key: string): boolean {
   return (cfg[key] || "0") === "1";
 }
@@ -119,7 +123,7 @@ async function loadAll(): Promise<void> {
   const text = bundle.config;
   raws.config = text;
   for (const k of [...BOOL_KEYS, ...PATH_KEYS, "watchdog_minutes", "manager_name", "replace_rules", "fake_cmdline", "fake_cmdline_value", "force_kmi", "spoof_uname", "spoof_uname_release", "spoof_uname_version", "hide_vendor_sepolicy", "vold_isolation"]) {
-    cfg[k] = getIni(text, k, ["replace_rules", "watchdog_minutes"].includes(k) ? "0" : "");
+    cfg[k] = getIni(text, k, defaultFor(k));
   }
   for (const name of RULE_ORDER) {
     rules[name] = bundle.rules[name] ?? "";
@@ -190,7 +194,9 @@ async function doSave(): Promise<void> {
       const detail = (r.stdout || r.stderr || "").trim();
       switchNotice.value = detail;
       if (r.code === 0) setBanner("ok", t("msg.applied"));
-      else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("status.apply_failures", { count: "-" }));
+      // 部分失败时把后端给的明细原样带上：以前在这里塞了个字面量 "-"，
+      // 明明已经拿到 detail（哪条规则失败、为什么）却只显示「失败 - 条」。
+      else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("msg.partial") + (detail ? " · " + detail : ""));
       else setBanner("err", t("msg.apply_failed", { e: detail || String(r.code) }));
       await refreshStatus();
     } catch (e) {

@@ -9,7 +9,7 @@ import { locale, t } from "../src/i18n";
 
 vi.mock("../src/api", () => ({
   getBundle: vi.fn(), listKmis: vi.fn(), presetPaths: vi.fn(),
-  saveBundle: vi.fn(), setStats: vi.fn(), getStatus: vi.fn(),
+  saveBundle: vi.fn(), setStats: vi.fn(), getStatus: vi.fn(), applyRules: vi.fn(),
   getPidBundle: vi.fn(), pgSave: vi.fn(), pgReload: vi.fn(),
 }));
 const rules = { sus_path: "", sus_path_loop: "", hide_modules: "", skip_hide: "", sus_mount: "", try_umount: "", sus_map: "" };
@@ -49,6 +49,8 @@ beforeEach(() => {
   vi.mocked(api.saveBundle).mockResolvedValue("saved");
   vi.mocked(api.setStats).mockResolvedValue("ok");
   vi.mocked(api.getStatus).mockResolvedValue({});
+  // 向导的「应用并完成」现在真的会下发规则：不给默认值就会在 r.code 处抛错
+  vi.mocked(api.applyRules).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
   vi.mocked(api.getPidBundle).mockResolvedValue({ conf: "enabled=0", status: { pid_guard_result: "ok" } });
   vi.mocked(api.pgSave).mockResolvedValue("saved");
   vi.mocked(api.pgReload).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
