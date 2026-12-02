@@ -53,8 +53,11 @@ BUILD_INFO_NAME = ".cache.meta"
 # "17 个文件与发布包不一致 → 拒绝应用规则"，apply 直接停摆。
 # 同时保留初版修复的意图：config.ini.default 这类「随包默认值」必须进 manifest，
 # 否则改默认值可以完全不留痕。
+# module.prop 的 description 是**模块运行时自己改写**的（apply.sh 的 set_description
+# 会写「✅ 运行中 | N 条规则 …」），纳入完整性校验后必然判成 modified。
+# 它与 config.ini 同属「运行期会变」的文件，进 manifest 就会把正常状态报成篡改。
 MANIFEST_SKIP_PREFIXES = ("state/",)
-MANIFEST_SKIP_FILES = {".cache.files", ".cache.meta", "customize.sh"}
+MANIFEST_SKIP_FILES = {".cache.files", ".cache.meta", "customize.sh", "module.prop"}
 
 
 def manifest_skip(rel: str) -> bool:

@@ -163,7 +163,7 @@ def verify_manifest(z: zipfile.ZipFile, names: set[str]) -> None:
     # 与 build_module_zip.manifest_skip 保持一致：缓存本身、安装期产物（customize.sh）、
     # 以及运行期会被合法修改的 config/（*.default 除外）不参与完整性校验。
     def _skip(rel: str) -> bool:
-        if rel in {".cache.files", ".cache.meta", "customize.sh"}:
+        if rel in {".cache.files", ".cache.meta", "customize.sh", "module.prop"}:
             return True
         return rel.startswith("config/") and not rel.endswith(".default")
 
