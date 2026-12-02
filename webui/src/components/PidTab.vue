@@ -101,9 +101,6 @@ async function doRefresh(): Promise<void> {
       <b>{{ t("pid.matched") }}</b>
       <span>{{ st.pid_guard_matched === "" || st.pid_guard_matched === undefined ? "-" : st.pid_guard_matched }}</span>
     </div>
-    <p v-if="st.pid_guard_enabled === '1' && st.pid_guard_matched === '0'" class="hint">
-      {{ t("pid.matched.zero") }}
-    </p>
     <div class="stat" :class="{ ok: st.pid_guard_enabled === '1' }">
         <b>{{ t("pid.enabled") }}</b><span>{{ st.pid_guard_enabled === "1" ? t("common.yes") : t("common.no") }}</span>
       </div>
@@ -119,10 +116,13 @@ async function doRefresh(): Promise<void> {
       <div class="stat" :class="{ bad: st.pid_guard_result && st.pid_guard_result !== 'ok' && st.pid_guard_result !== 'unloaded' }">
         <b>{{ t("pid.result") }}</b><span>{{ RESULT[st.pid_guard_result] || st.pid_guard_result || "—" }}</span>
       </div>
-      <div class="stat">
+      <div class="stat span-all">
         <b>{{ t("pid.matches") }}</b><span class="mono">{{ st.pid_guard_comms || "—" }}</span>
       </div>
     </div>
+    <p v-if="st.pid_guard_enabled === '1' && st.pid_guard_matched === '0'" class="hint">
+      {{ t("pid.matched.zero") }}
+    </p>
 
     <div class="card">
       <h2>{{ t("pid.rules") }} <span class="hint">Beta</span></h2>

@@ -76,7 +76,7 @@
   "pid.visible": "",
   "pid.hidden": "",
   "pid.result": "",
-  "pid.matches": "",
+  "pid.matches": "目标进程名（comm）",
   "pid.rules": "",
   "pid.rules.enable": "",
   "pid.rules.uids": "",

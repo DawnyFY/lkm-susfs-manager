@@ -76,7 +76,7 @@
   "pid.visible": "内核可见",
   "pid.hidden": "隐藏列表",
   "pid.result": "最近结果",
-  "pid.matches": "命中进程",
+  "pid.matches": "目标进程名（comm）",
   "pid.rules": "规则设置",
   "pid.rules.enable": "启用 PID 隐藏（开机加载）",
   "pid.rules.uids": "目标 UID / 范围",

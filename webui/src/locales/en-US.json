@@ -76,7 +76,7 @@
   "pid.visible": "Visible in kernel",
   "pid.hidden": "Hide list",
   "pid.result": "Last result",
-  "pid.matches": "Matched",
+  "pid.matches": "Target comm",
   "pid.rules": "Rules",
   "pid.rules.enable": "Enable PID hiding (load at boot)",
   "pid.rules.uids": "Target UID / range",

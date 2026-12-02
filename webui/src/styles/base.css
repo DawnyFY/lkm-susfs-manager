@@ -476,6 +476,12 @@ html[data-theme="warm"] .btn:not(.primary) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* 统计格数量为奇数时，最后一项整行铺满：否则 2 列/3 列布局都会在末尾留个空格子。
+   （PID 页有 7 项，用 .span-all 兜住；以后加减指标也不会再出现空洞。） */
+.grid-stats .stat.span-all {
+  grid-column: 1 / -1;
+}
+
 html[data-theme="warm"] .grid-stats {
   gap: 1px;
   overflow: hidden;
