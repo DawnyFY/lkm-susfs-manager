@@ -356,8 +356,12 @@ status() {
     fi
     printf 'backend_kind=%s\n' "$SUSFS_KIND"
     if [ "$SUSFS_KIND" = "builtin" ]; then printf 'backend_interface_detected=1\n'; else printf 'backend_interface_detected=0\n'; fi
-    printf 'abi_match=unknown\n'
-    printf 'effect_verified=not_tested\n'
+    # 这两个字段以前是写死的占位值（1.2.2 起），于是 LKM 已经加载成功、符号全部解析
+    # 通过的机器上，页面照样显示「ABI 未验证 / 效果未验证」——用户无从判断到底行不行。
+    _st_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null)
+    _st_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
+    printf 'abi_match=%s\n' "$(abi_match_state "$SUSFS_KIND" "$LKM_PRESENT")"
+    printf 'effect_verified=%s\n' "$(effect_verified_state "$SUSFS_KIND" "$_PG_HIDDEN" "$_st_bl" "$_st_pp")"
     case "$KSSTAT" in
         ok) printf 'tool_query=ok\n' ;;
         incompatible) printf 'tool_query=incompatible\n' ;;
@@ -809,8 +813,10 @@ case "$1" in
         echo "kernelpatch_runtime=$(kernelpatch_kernel_state)"
         echo "backend_kind=$_SUSFS_KIND"
         if [ "$_SUSFS_KIND" = "builtin" ]; then echo "backend_interface_detected=1"; else echo "backend_interface_detected=0"; fi
-        echo "abi_match=unknown"
-        echo "effect_verified=not_tested"
+        _bp_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null)
+        _bp_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
+        echo "abi_match=$(abi_match_state "$_SUSFS_KIND" "$([ "$_SUSFS_KIND" = lkm ] && echo 1 || echo 0)")"
+        echo "effect_verified=$(effect_verified_state "$_SUSFS_KIND" "$_PG_HIDDEN" "$_bp_bl" "$_bp_pp")"
         _bp_ar=$(cat "$STATE/apply_result" 2>/dev/null)
         echo "apply_result=${_bp_ar:-not_tested}"
         echo "ksyms_ksu=$(awk '$3 ~ /^__?ksu_/ {c++} END{print c+0}' /proc/kallsyms 2>/dev/null)"

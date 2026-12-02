@@ -788,6 +788,32 @@ cfg_ensure() {
     return 0
 }
 
+# ABI 匹配：LKM 已被内核接受并驻留，本身就是最直接的 ABI 证据
+# （vermagic、符号解析都在 init_module 时被内核校验过）。
+# builtin 没有模块可谈 → n/a；LKM 没加载 → unknown（没证据，不猜）。
+abi_match_state() {
+    case "${1:-}" in
+        lkm) [ "${2:-0}" = "1" ] && printf 'ok' || printf 'unknown' ;;
+        builtin) printf 'n/a' ;;
+        *) printf 'n/a' ;;
+    esac
+}
+
+# 效果验证：只认「模块自己报出的效果计数」，不拿配置/规则数冒充效果。
+#   $1=SUSFS_KIND $2=pid_guard 已隐藏 $3=kernel_bl_hide_status $4=prop_spoof_status
+effect_verified_state() {
+    [ "${1:-}" = "none" ] && { printf 'n/a'; return 0; }
+    _ev_pid=${2:-0}
+    case "$_ev_pid" in ''|*[!0-9]*) _ev_pid=0 ;; esac
+    [ "$_ev_pid" -gt 0 ] && { printf 'ok'; return 0; }
+    case "${3:-}" in *enabled=1*) printf 'ok'; return 0 ;; esac
+    case "${4:-}" in
+        records=0|""|unsupported) ;;
+        records=*) printf 'ok'; return 0 ;;
+    esac
+    printf 'not_tested'
+}
+
 # ---- BL 强制解锁标记（独立文件，通用配置写入器碰不到）----
 bl_force_flag_path() { printf '%s' "$STATE/force_bl_unlocked"; }
 
