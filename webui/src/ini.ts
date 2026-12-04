@@ -6,7 +6,9 @@ function escapeRe(s: string): string {
 }
 
 export function getIni(text: string, key: string, fallback = ""): string {
-  const re = new RegExp("^" + escapeRe(key) + "=(.*)$", "m");
+  // 容忍等号两侧的空格（手改过的配置、或旧版本写出的 "key = value"）。
+  // 只认 ^key= 的话，这类行会读不到 → 界面回退默认值，看起来就是「开关自己关掉了」。
+  const re = new RegExp("^[ \\t]*" + escapeRe(key) + "[ \\t]*=(.*)$", "m");
   const m = String(text || "").match(re);
   if (!m) return fallback;
   // 与后端 cfg_get 对齐：剥掉「空白 + #」之后的行内注释。
@@ -30,7 +32,8 @@ export function configDefault(key: string): string {
 
 export function setIni(text: string, key: string, value: string): string {
   const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
-  const re = new RegExp("^" + escapeRe(key) + "=");
+  // 同样容忍空格；命中后整行改写为规范形式 key=value，顺带把旧写法「治好」
+  const re = new RegExp("^[ \\t]*" + escapeRe(key) + "[ \\t]*=");
   let hit = false;
   const out = lines.map((line) => {
     if (!hit && re.test(line)) {

@@ -2661,8 +2661,10 @@ cfg_preserve_stats() {
 }
 
 cfg_stage_key() {
+    # 删旧行时容忍等号两侧的空格：只认 "^key=" 的话，"key = 1" 删不掉，
+    # 追加后就成了重复键，随后被 validate_config_file 判为 duplicate key。
     awk -v key="$2" -v value="$3" '
-        index($0, key "=") == 1 { next }
+        $0 ~ ("^[ \t]*" key "[ \t]*=") { next }
         { print }
         END { print key "=" value }
     ' "$1" > "$1.key.$$" && mv -f "$1.key.$$" "$1"

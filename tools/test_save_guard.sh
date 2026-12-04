@@ -108,5 +108,16 @@ ok "replace_rules 越界提示" "$(grep -c 'replace_rules must be 0, 1 or 2' "$T
 sh "$M/ctl.sh" set_config "$(b64 'replace_rules=1')" > /dev/null 2>&1
 ok "replace_rules=1 可保存" "$(grep -c '^replace_rules=1$' "$M/config/config.ini")" "1"
 
+
+# 10) 等号两侧带空格的旧配置：替换而不是追加重复键
+# 这两个断言要直接调 common.sh 里的函数（其余断言走 ctl.sh 子进程）
+MODDIR="$M"; CONFIG="$M/config"; STATE="$M/state"
+. "$M/common.sh" >/dev/null 2>&1
+printf 'use_fork_lkm = 0\nauto_load=1\n' > "$M/config/config.ini"
+cfg_stage_key "$M/config/config.ini" use_fork_lkm 1
+ok "带空格旧行被替换" "$(grep -c 'use_fork_lkm' "$M/config/config.ini")" "1"
+ok "替换为规范形式" "$(grep -c '^use_fork_lkm=1$' "$M/config/config.ini")" "1"
+ok "cfg_get 读回 1" "$(cfg_get use_fork_lkm 0)" "1"
+
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "HAS FAILURE"; exit 1
