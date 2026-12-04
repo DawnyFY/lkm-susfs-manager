@@ -29,7 +29,7 @@ It is no longer limited to the KernelSU family:
 - **Magisk**: rules are applied in the late_start stage
 - **APatch / KernelPatch**: experimental; the LKM is not loaded by default and must be explicitly allowed
 
-> **Experimental project.** KSU family has real-device cold/hot boot validation; Magisk has code-level support only; APatch has QEMU validation only and is **not verified on a real device**. Flashing and rooting are risky; keep a recovery path.
+> **Experimental project.** KSU family has real-device cold/hot boot validation; Magisk has code-level support only; APatch has **basic on-device verification** (Xiaomi 11 Ultra: environment detection, install, status and rule apply) plus QEMU. Full boot-stage flow is not yet signed off. Flashing and rooting are risky; keep a recovery path.
 
 ## Compatibility
 
@@ -37,7 +37,7 @@ It is no longer limited to the KernelSU family:
 |---|---|---|---|
 | KernelSU official / SukiSU / ReSukiSU / BakaSU / KernelSU Next | Full | SukiSU cold/hot boot tested; others code-compatible, not device-tested individually | post-fs-data → boot-completed |
 | Magisk | Full | Code-level support; no real-device cold boot test | post-fs-data → service |
-| APatch / KernelPatch | **Experimental** | QEMU GKI only; no real-device acceptance | post-fs-data → boot-completed, LKM denied by default |
+| APatch / KernelPatch | **Experimental** | Xiaomi 11 Ultra on-device **basic verification** (detection / install / status / rule apply) + QEMU GKI; boot-stage flow not accepted | post-fs-data → boot-completed, LKM denied by default |
 
 ## Quick start
 
@@ -45,7 +45,7 @@ It is no longer limited to the KernelSU family:
 2. Install with your manager:
    - **KernelSU family**: Modules → Install from local storage.
    - **Magisk**: Modules → Install from local storage.
-   - **APatch**: install the zip using an APatch-compatible module method (APatch Manager install flow is not yet device-verified). The LKM stays disabled by default.
+   - **APatch**: install the zip using an APatch-compatible module method (basic install verified on a Xiaomi 11 Ultra; the full Manager flow and boot stages are not yet accepted). The LKM stays disabled by default.
 3. Reboot, or run the module Action to load manually.
 4. Open the WebUI to inspect status and rules.
 

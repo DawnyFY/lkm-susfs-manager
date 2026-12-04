@@ -1,6 +1,7 @@
 # APatch 实验性支持
 
-> **结论先行：APatch 目前是实验性路径，真机未验收。** 没有 QEMU 之外的 APatch 真机日志前，不建议用于生产/主力设备。
+> **结论先行：APatch 仍是实验性路径，但已完成基本验证**——在小米 11U（Android 13 / 5.4.210-qgki / APatch 环境）上
+> 跑通了环境识别、模块安装、状态读取与规则下发。**尚未**做开机阶段全链路与长期稳定性验证，不建议用于生产/主力设备。
 
 ## 适用范围
 
@@ -32,6 +33,13 @@ su -c "sh /data/adb/modules/susfs_allinone/ctl.sh disallow_lkm"
 
 ## 已验证什么
 
+- **真机 APatch 环境（小米 11U `8f1005ac` / Android 13 / 5.4.210-qgki）**：
+  - APatch 环境识别：`/data/adb/ap`、`/data/adb/apd` 存在，`su -c id` 落在 `u:r:magisk:s0`；
+  - 模块安装、`module.prop` 版本读取、`ctl.sh status` 字段正常；
+  - 规则下发（apply）走通，内核侧路径计数正常；
+  - 在真机 mksh 上复核了三条关键脚本路径：信号清理（EXIT/TERM）、锁 TTL 回收策略
+    （存活持有者不被夺取 / 4×TTL 兜底 / 死进程立即回收）、`cfg_get` 与 `conf_get` 对 CRLF、
+    行内注释、重复键的解析差异。
 - **QEMU GKI（6.6，kpimg d09）**：SUSFS LKM 可加载；规则隐藏/恢复可用。
 - **模块级 APatch 路径（QEMU 模拟 `/data/adb/ap`）**：
   - 默认自动加载 → 跳过；
@@ -43,10 +51,10 @@ su -c "sh /data/adb/modules/susfs_allinone/ctl.sh disallow_lkm"
 
 ## 未验证什么
 
-- 真实 APatch Manager 安装流程、`apd` 用户态、APatch 授权语义；
-- 真实 APatch 内核的 ABI / 符号 / CFI / KMI 差异；
-- WebUI APatch 卡片在真机上的显示与按钮交互；
-- 长期稳定性、卸载/重载、升级路径。
+- 真机**开机阶段全链路**（post-fs-data → boot-completed 在 APatch 下的完整时序）；
+- APatch 内核的 ABI / 符号 / CFI 差异在**多机型**上的复现（目前只有一台 11U）；
+- WebUI APatch 卡片在真机上的显示与按钮交互（未在 11U 上操作过）；
+- 长期稳定性、卸载/重载、跨版本升级路径。
 
 ## 风险
 

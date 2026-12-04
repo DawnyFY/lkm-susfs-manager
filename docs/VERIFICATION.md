@@ -31,7 +31,20 @@
 - 各版本按发布时的脚本数统计（见下方分段）；1.2.5 的 kallsyms 零地址回退已验证（1.2.4/r18.9 冷启动已验证）。
 - `check_zip` / `check_no_crlf` 通过。
 
-## 1.3.0（待发布 · 2026-11-22）
+## 1.3.3（已发布 · 2026-12-03）
+
+构建：20,365,913 B，sha256 `efbef380de74fd50c36ebb8ffb765d48dd64357b45f3b908730e841c5423534c`，
+manifest `6f838a18…`（68 文件）。离线 **73 通过 / 0 失败 / 3 跳过**、Vitest **19 文件 171 项**、
+门禁 **7/7**；QEMU 矩阵 **8 个 KMI × 16 项断言全 PASS**（证据 `docs/qemu-matrix-134/`）。
+
+- **KSU 真机（小米 15 Ultra / 6.6.77）**：fork LKM 加载 `resolved 126/126`、36 个参数、
+  `integrity=ok`、`apply rc=0`、规则 16 条、内核侧 `/proc/susfs_path` 27 条。
+- **APatch 真机（小米 11 Ultra `8f1005ac` / Android 13 / 5.4.210-qgki）——基本验证**：
+  环境识别（`/data/adb/ap`、`apd`，`su` 落 `u:r:magisk:s0`）、模块安装、`ctl.sh status` 字段、
+  规则下发通过；并在真机 mksh 上复核信号清理、锁 TTL 回收策略与 `cfg_get`/`conf_get` 解析差异。
+- 版本说明：1.3.4-dev 仅为开发线，从未发布；1.3.3 是 fork LKM 的首个发布版。
+
+## 1.3.0（已发布 · 2026-11-22）
 
 构建：13,208,268 B，sha256 `b4777ac9856560a2336227f58b162d35465a01049a9a73a769ee0a8829424552`，manifest `417d27de…`。
 离线 **55/55**、Vitest **56/56**、门禁 **6/6**、`I18N_OK keys=197`；两次构建字节一致。
