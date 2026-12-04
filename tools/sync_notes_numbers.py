@@ -4,11 +4,19 @@ import hashlib, io, re, sys, zipfile, pathlib
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 ver = re.search(r"^version=(\S+)", (root / "module/module.prop").read_text(encoding="utf-8"), re.M).group(1)
-zips = sorted((root / "dist").glob(f"susfs_allinone-{ver}*.zip"))
-if not zips:
-    print(f"没有 {ver} 的产物")
-    raise SystemExit(1)
-z = zips[0]
+# 精确匹配，别用 glob 取第一个：dist 里同时有 1.3.3.zip 与 1.3.3-ui-fix.zip 时，
+# '-' < '.' 会让旧包排在前面，导致把旧包的三元组写进发布说明（已出现过的实际故障）。
+exact = root / "dist" / f"susfs_allinone-{ver}.zip"
+if exact.is_file():
+    z = exact
+else:
+    zips = sorted((root / "dist").glob(f"susfs_allinone-{ver}*.zip"),
+                  key=lambda p: p.stat().st_mtime, reverse=True)
+    if not zips:
+        print(f"没有 {ver} 的产物")
+        raise SystemExit(1)
+    z = zips[0]
+    print(f"注意：没有 {ver}.zip，退回使用 {z.name}（按 mtime 最新）")
 data = z.read_bytes()
 size = len(data)
 sha = hashlib.sha256(data).hexdigest()

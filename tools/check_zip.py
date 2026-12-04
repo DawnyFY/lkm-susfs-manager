@@ -16,14 +16,35 @@ import zipfile
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
+
+# 与 build_module_zip / check_release_notes 共用同一份 manifest 规则
+import os as _os_, sys as _sys_
+_sys_.path.insert(0, str(Path(__file__).resolve().parent))
+from manifest_rule import manifest_skip  # noqa: E402
 def _version_key(p: Path):
     import re
     m = re.search(r"susfs_allinone-(\d+(?:\.\d+)*)", p.name)
     return tuple(int(x) for x in m.group(1).split(".")) if m else (0,)
 
 def _newest_zip() -> Path:
-    zips = sorted((BASE / "dist").glob("susfs_allinone-*.zip"), key=_version_key)
-    return zips[-1] if zips else BASE / "dist" / "susfs_allinone.zip"
+    """默认目标：module.prop 当前版本对应的精确包名。
+
+    以前按版本号元组取最大 —— 本地 dist 里残留 1.3.4-dev.zip 时，
+    「无参数 check_zip」校验的根本不是当前发布候选（1.3.3），门禁形同虚设。
+    """
+    import re as _re
+    prop = BASE / "module" / "module.prop"
+    try:
+        ver = _re.search(r"^version=(\S+)", prop.read_text(encoding="utf-8"), _re.M).group(1)
+    except Exception:
+        ver = ""
+    if ver:
+        exact = BASE / "dist" / f"susfs_allinone-{ver}.zip"
+        if exact.is_file():
+            return exact
+    # 没有精确包时**不要**静默退回「版本号最大」的包：那会让门禁去校验一个
+    # 根本不是当前发布候选的文件（实测会选到残留的 1.3.4-dev.zip）。
+    return BASE / "dist" / f"susfs_allinone-{ver or 'MISSING'}.zip"
 
 DEFAULT = _newest_zip()
 
@@ -102,12 +123,15 @@ def _js_syntax_check(source: str) -> None:
             fh.write(source)
         # 借 Windows 的 node.exe 时它读不了 WSL 路径，必须换成盘符形式
         target = path
-        if node.lower().endswith(".exe"):
+        if node.lower().endswith(".exe") and os.name != "nt":
+            # 只有在 WSL 里借 Windows 的 node.exe 时才需要转换；
+            # 原生 Windows / git-bash 本来就传 Windows 路径，强走 wslpath 会直接失败
+            # （git-bash 没有 wslpath，实测让所有 Windows 侧校验变红）。
             try:
                 target = subprocess.run(["wslpath", "-w", path], capture_output=True,
                                         text=True, check=True).stdout.strip()
             except Exception:
-                fail("调用 Windows 的 node.exe 时无法把路径转换成盘符形式（缺 wslpath？）")
+                fail("在 WSL 里调用 Windows 的 node.exe 失败：缺 wslpath，无法转换路径")
         proc = subprocess.run([node, "--check", target], capture_output=True, text=True)
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip().splitlines()
@@ -160,14 +184,8 @@ def verify_manifest(z: zipfile.ZipFile, names: set[str]) -> None:
             fail(".cache.meta files count mismatch")
     except ValueError:
         fail(".cache.meta files is not an integer")
-    # 与 build_module_zip.manifest_skip 保持一致：缓存本身、安装期产物（customize.sh）、
-    # 以及运行期会被合法修改的 config/（*.default 除外）不参与完整性校验。
-    def _skip(rel: str) -> bool:
-        if rel in {".cache.files", ".cache.meta", "customize.sh", "module.prop"}:
-            return True
-        return rel.startswith("config/") and not rel.endswith(".default")
-
-    extra = [n for n in names if n not in seen and not _skip(n)]
+    # 规则统一来自 tools/manifest_rule.py（此前这里内联复制过一份，改规则时会静默漂移）
+    extra = [n for n in names if n not in seen and not manifest_skip(n)]
     if extra:
         fail(f"unmanifested zip entries: {', '.join(sorted(extra)[:5])}")
     print(f"manifest: {len(seen)} files verified")

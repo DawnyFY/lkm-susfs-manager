@@ -20,7 +20,9 @@ TW=$(cygpath -m "$T" 2>/dev/null || printf "%s" "$T")
 mkdir -p "$T/module" "$T/docs" "$T/dist" "$T/module/lib/symbols"
 printf "version=9.9.9\nversionCode=99\n" > "$T/module/module.prop"
 printf "hello\n" > "$T/a.txt"
-cp -a "$ROOT/tools/check_release_notes.py" "$ROOT/tools/check_no_crlf.py" "$T/"
+# manifest 规则已抽到 tools/manifest_rule.py（多处共用），合成树必须一起复制，
+# 否则 check_release_notes 导入失败会被误判成「基准不过」。
+cp -a "$ROOT/tools/check_release_notes.py" "$ROOT/tools/check_no_crlf.py" "$ROOT/tools/manifest_rule.py" "$T/"
 "$PY" - "$TW" <<'EOP'
 import hashlib, sys, zipfile, pathlib
 t = pathlib.Path(sys.argv[1])

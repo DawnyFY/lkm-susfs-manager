@@ -56,17 +56,10 @@ BUILD_INFO_NAME = ".cache.meta"
 # module.prop 的 description 是**模块运行时自己改写**的（apply.sh 的 set_description
 # 会写「✅ 运行中 | N 条规则 …」），纳入完整性校验后必然判成 modified。
 # 它与 config.ini 同属「运行期会变」的文件，进 manifest 就会把正常状态报成篡改。
-MANIFEST_SKIP_PREFIXES = ("state/",)
-MANIFEST_SKIP_FILES = {".cache.files", ".cache.meta", "customize.sh", "module.prop"}
-
-
-def manifest_skip(rel: str) -> bool:
-    if rel in MANIFEST_SKIP_FILES or rel.startswith(MANIFEST_SKIP_PREFIXES):
-        return True
-    # config/ 下只有随包发布的 *.default 参与完整性校验
-    if rel.startswith("config/") and not rel.endswith(".default"):
-        return True
-    return False
+# 规则统一放在 tools/manifest_rule.py，校验工具与打包共用一份
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from manifest_rule import manifest_skip  # noqa: E402
 SKIP_DIRS = {
     "state", "__pycache__", ".git", ".github",
     "tools", "docs", "dist", "conversation", "device_snapshot",

@@ -5,15 +5,32 @@ import hashlib, re, sys, pathlib, zipfile
 root = pathlib.Path(__file__).resolve().parent.parent
 prop = (root / "module/module.prop").read_text(encoding="utf-8")
 ver = re.search(r"^version=(\S+)", prop, re.M).group(1)
-z = sorted((root / "dist").glob(f"susfs_allinone-{ver}*.zip"))[0]
+# 必须精确匹配 susfs_allinone-{ver}.zip。以前是 glob(f"...{ver}*.zip") 取第一个：
+# dist 里同时有 1.3.3.zip 和 1.3.3-ui-fix.zip 时，'-' < '.' 让 ui-fix 排前面，
+# 于是把旧包的数字写进了 CHANGELOG（check_release_notes 有同一个坑，已单独修）。
+exact = root / "dist" / f"susfs_allinone-{ver}.zip"
+if exact.is_file():
+    z = exact
+else:
+    cands = sorted((root / "dist").glob(f"susfs_allinone-{ver}*.zip"),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    if not cands:
+        raise SystemExit(f"dist 里没有 {ver} 的产物")
+    z = cands[0]
+    print(f"注意：没有 dist/susfs_allinone-{ver}.zip，退回使用 {z.name}（按 mtime 最新）")
 data = z.read_bytes()
 size = len(data); sha = hashlib.sha256(data).hexdigest()
 names = [n for n in zipfile.ZipFile(z).namelist() if not n.endswith("/") and not n.startswith(".cache")]
-SKIP_FILES = {"module.prop", ".cache.files", ".cache.meta", "customize.sh"}
+# 与 build_module_zip / check_release_notes 共用同一份规则（tools/manifest_rule.py）。
+# 以前这里自带一套「config/ 全跳过」的旧算法，算出的 manifest 与包内 .cache.meta 不一致，
+# 于是 CHANGELOG 的数字永远对不上真实门禁值。
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from manifest_rule import manifest_skip
 lines = []
 zf = zipfile.ZipFile(z)
 for n in sorted(names):
-    if n in SKIP_FILES or n.startswith(("config/", "state/")):
+    if manifest_skip(n):
         continue
     lines.append(hashlib.sha256(zf.read(n)).hexdigest() + "  " + n)
 manifest = hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()

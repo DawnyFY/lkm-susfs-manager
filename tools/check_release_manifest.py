@@ -20,11 +20,19 @@ def main() -> int:
     if len(sys.argv) > 1:
         path = Path(sys.argv[1])
     else:
-        zips = sorted((BASE / "dist").glob("susfs_allinone-*.zip"), key=_ver)
-        if not zips:
-            print("FAIL: no zip under dist/")
+        # 与 check_zip 一致：优先 module.prop 当前版本的精确包名
+        import re as _re
+        try:
+            ver = _re.search(r"^version=(\S+)", (BASE / "module" / "module.prop").read_text(encoding="utf-8"), _re.M).group(1)
+        except Exception:
+            ver = ""
+        exact = BASE / "dist" / f"susfs_allinone-{ver}.zip" if ver else None
+        if exact and exact.is_file():
+            path = exact
+        else:
+            # 不退回「版本号最大」的包：那会拿别的版本（实测是残留的 dev 包）自证通过
+            print(f"FAIL: 没有当前版本的精确包 dist/susfs_allinone-{ver or '?'}.zip")
             return 1
-        path = zips[-1]
     gate = BASE / "tools" / "release_manifest.sha256"
     expected = gate.read_text(encoding="utf-8").split()[0].lower() if gate.is_file() else ""
     if not expected:

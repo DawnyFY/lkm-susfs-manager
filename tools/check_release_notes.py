@@ -32,12 +32,13 @@ names = [n for n in zipfile.ZipFile(z).namelist() if not n.endswith("/") and not
 files = len(names)
 
 # manifest：与 build_module_zip.py 完全同规则（跳过 config/、state/ 与指定文件，末尾带换行）
-SKIP_FILES = {"module.prop", ".cache.files", ".cache.meta", "customize.sh"}
-SKIP_PREFIXES = ("config/", "state/")
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from manifest_rule import manifest_skip  # 与 build_module_zip 共用同一份规则
 zf = zipfile.ZipFile(z)
 lines = []
 for n in sorted(names):
-    if n in SKIP_FILES or n.startswith(SKIP_PREFIXES):
+    if manifest_skip(n):
         continue
     lines.append(hashlib.sha256(zf.read(n)).hexdigest() + "  " + n)
 manifest = hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()

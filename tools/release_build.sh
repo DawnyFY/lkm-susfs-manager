@@ -2,8 +2,12 @@
 # 发布打包：升版本 → 出 zip → 过门禁 → 重算 manifest 门禁值。
 set -uo pipefail
 cd /mnt/d/aimod/ksu-audit/release-repo || exit 1
-NEWVER="1.3.4-dev"; NEWCODE=26
-sed -i "s/^version=.*/version=$NEWVER/; s/^versionCode=.*/versionCode=$NEWCODE/" module/module.prop
+# 版本号以 module.prop 为唯一来源：这里以前写死 NEWVER/NEWCODE，
+# 与 module.prop 漂移过一次（改了 .prop 忘了改脚本 → 打出的包版本不符）。
+NEWVER=$(sed -n 's/^version=//p' module/module.prop)
+NEWCODE=$(sed -n 's/^versionCode=//p' module/module.prop)
+case "$NEWVER" in ''|*[!0-9A-Za-z.-]*) echo "module.prop 的 version 不可用: [$NEWVER]"; exit 1 ;; esac
+case "$NEWCODE" in ''|*[!0-9]*) echo "module.prop 的 versionCode 不可用: [$NEWCODE]"; exit 1 ;; esac
 echo "module.prop:"; grep -E "^(version|versionCode)=" module/module.prop
 
 rm -f "dist/susfs_allinone-$NEWVER.zip"
