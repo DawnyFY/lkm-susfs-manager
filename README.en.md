@@ -21,6 +21,8 @@ A **multi-manager** SUSFS LKM manager: auto-detect KMI â†’ load the SUSFS LKM â†
 
 Since 1.2.7 it also ships a **self-developed kernel module**, Probe PID Guard (`generic_pid_guard`, GPL-2.0, source at `source/generic_pid_guard/`), which spoofs `getppid` for matching UID/comm targets.
 
+**Since 1.3.3** it additionally ships a **forked SUSFS LKM maintained by this project** (all 8 KMIs, source under `source/upstream-lkm/`) with kernel-side **bootloader-view hiding** (`kernel_bl_hide`) and **property-area rewriting** (`spoof_prop`). The upstream official LKM stays the default; enable "prefer fork LKM" in the config page to switch.
+
 It is no longer limited to the KernelSU family:
 
 - **KernelSU family**: official KernelSU / SukiSU / ReSukiSU / BakaSU / KernelSU Next
@@ -99,7 +101,9 @@ Full safety and disclaimer: [SAFETY.md](docs/SAFETY.md) (Chinese).
 
 ## Verification and limitations
 
-- KSU family: 1.2.4 cold boot loads r18.9 (3,101,664 B / 116 symbols); rules and integrity OK; LSPosed stays connected after hot reboot.
+- KSU family on-device (1.3.3, Xiaomi 15 Ultra / 6.6.77): fork LKM loads with `resolved 126/126`, 36 parameters,
+  `integrity=ok`, `apply rc=0`, 16 rules active.
+- Offline: **73 passed / 0 failed / 3 skipped** (skips need node or a specific environment), WebUI **19 files / 171 tests**, gates **7/7**.
 - QEMU GKI: LKM load/hide/restore; module-level APatch path 14/14.
 - Offline: 35/35 tests pass.
 - Not verified: Magisk real-device cold boot, APatch real-device full chain, the other 7 KMI targets.
