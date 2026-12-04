@@ -98,6 +98,34 @@ fake_cmdline=${fake_cmdline:-0}
 fake_cmdline_value=${fake_cmdline_value:-}
 force_kmi=${force_kmi:-}
 hide_gapps=${hide_gapps:-0}
+
+# 0. 快速路径：配置与内核侧规则都没变就跳过整轮重建。
+#    实测 apply 约 1.7 s（16 条规则逐条下发），而「保存并应用」大多只是改一两个开关，
+#    每次都全量重建让 WebUI 长时间停在「处理中」。
+#    跳过条件三条同时满足：
+#      a) 配置文件（config + 7 个规则文件）的 digest 与上次成功 apply 相同；
+#      b) SUSFS 内核接口仍在（/proc/susfs_path 或 LKM 目录）；
+#      c) 内核侧当前规则数 >= 上次记录值（防止有人手动 clear/rmmod 后我们误判无事可做）。
+#    replace_rules=2（整表清空）会主动改写内核，故该模式下永不跳过。
+_ap_digest=$( { cat "$CONFIG/config.ini" "$CONFIG/sus_path.txt" "$CONFIG/sus_path_loop.txt" \
+                     "$CONFIG/hide_modules.txt" "$CONFIG/skip_hide.txt" "$CONFIG/sus_mount.txt" \
+                     "$CONFIG/try_umount.txt" "$CONFIG/sus_map.txt" 2>/dev/null; } \
+                | cksum 2>/dev/null | awk '{print $1"-"$2}')
+_ap_prev=$(cat "$STATE/.apply_digest" 2>/dev/null)
+_ap_rule_prev=$(cat "$STATE/.apply_rules" 2>/dev/null)
+case "$_ap_rule_prev" in ''|*[!0-9]*) _ap_rule_prev=0 ;; esac
+_ap_now=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
+case "$_ap_now" in ''|*[!0-9]*) _ap_now=0 ;; esac
+if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules:-0}" != "2" ] \
+   && lkm_present && [ "$_ap_now" -ge "$_ap_rule_prev" ]; then
+    echo "[i] 配置未变、内核规则仍在（$_ap_now 条），跳过重复下发"
+    backup_config
+    touch_marker
+    sh "$MODDIR/pid_guard.sh" "$KMI" >/dev/null 2>&1 || true
+    _set_apply_result success
+    echo "=== apply ok (unchanged) ==="
+    exit 0
+fi
 hide_dex2oat=${hide_dex2oat:-0}
 hide_scene=${hide_scene:-0}
 auto_try_umount=${auto_try_umount:-0}
@@ -1054,6 +1082,13 @@ if [ "${_rule_missing:-0}" -gt 0 ] 2>/dev/null; then
     set_description "✅ 运行中 | $RULES 条规则 | $KMI | $_rule_missing 条路径不存在未下发"
 else
     set_description "✅ 运行中 | $RULES 条规则 | $KMI | ${VERSION:-unknown}"
+fi
+# 记录本次成功 apply 的指纹与内核侧规则数：下次同样输入时走快速路径
+if [ -n "$_ap_digest" ]; then
+    printf '%s\n' "$_ap_digest" > "$STATE/.apply_digest" 2>/dev/null
+    _ap_now_end=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
+    case "$_ap_now_end" in ''|*[!0-9]*) _ap_now_end=0 ;; esac
+    printf '%s\n' "$_ap_now_end" > "$STATE/.apply_rules" 2>/dev/null
 fi
 _set_apply_result success
 echo "=== apply ok ==="

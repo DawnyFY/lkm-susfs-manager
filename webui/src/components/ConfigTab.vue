@@ -9,14 +9,13 @@ import {
   presetPaths,
   resetDefaults,
   rescanScene,
-  saveBundle,
   type PresetPath,
   type RuleName,
 } from "../api";
 import { t } from "../i18n";
 import { configDefault, countRules, getIni, setIni } from "../ini";
-import { applyRules, getPropTargets, setPropTargets } from "../api";
-import { refreshStatus, runSerial, setBanner, state, withBusy } from "../store";
+import { getPropTargets, saveBundleAndApply, setPropTargets } from "../api";
+import { mergeStatus, refreshStatus, runSerial, setBanner, state, withBusy } from "../store";
 import Sheet from "./Sheet.vue";
 
 const propOpen = ref(false);
@@ -187,10 +186,10 @@ const switchNotice = ref("");
 async function doSave(): Promise<void> {
   await withBusy(async () => {
     try {
-      const out = await saveBundle(buildConfig(), rules);
-      if (!out.includes("saved")) throw new Error(out.trim() || "save failed");
-      // 按钮写的是「保存并应用」：保存之后必须真的应用，否则开关只是改了 ini。
-      const r = await applyRules();
+      // 一次往返搞定「保存 + 应用 + 摘要」，避免三次 WebView 往返叠加成几十秒
+      const r = await saveBundleAndApply(buildConfig(), rules);
+      const out = r.stdout;
+      if (!out.includes("saved")) throw new Error((out || r.stderr).trim() || "save failed");
       const detail = (r.stdout || r.stderr || "").trim();
       switchNotice.value = detail;
       if (r.code === 0) setBanner("ok", t("msg.applied"));
@@ -198,7 +197,11 @@ async function doSave(): Promise<void> {
       // 明明已经拿到 detail（哪条规则失败、为什么）却只显示「失败 - 条」。
       else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("msg.partial") + (detail ? " · " + detail : ""));
       else setBanner("err", t("msg.apply_failed", { e: detail || String(r.code) }));
-      await refreshStatus();
+      // apply 的输出里已经带了规则数，直接用它更新状态即可；
+      // 再跑一次完整 ctl.sh status 要多花约 1 秒，用户在这段时间里看不到任何反馈。
+      const m = detail.match(/规则数[:：]\s*(\d+)/);
+      if (m) mergeStatus({ rules: m[1] });
+      else await refreshStatus();
     } catch (e) {
       setBanner("err", t("msg.save_failed", { e: (e as Error).message }));
     }

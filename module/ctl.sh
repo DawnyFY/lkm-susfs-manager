@@ -1036,6 +1036,26 @@ case "$1" in
                 ;;
         esac
         ;;
+    save_apply)
+        # 一次性「保存 + 应用 + 摘要」：WebUI 的「保存并应用」原来要 3 次往返
+        # （set_bundle → apply → status），每次 ksu.exec 都有固定开销，实测把 3 秒的操作
+        # 拖成半分钟。这里在模块侧串起来，WebUI 只发一次调用。
+        _sa_out=$(sh "$0" set_bundle "${2:-}" 2>&1)
+        _sa_rc=$?
+        printf '%s\n' "$_sa_out"
+        if [ "$_sa_rc" != "0" ] || ! printf '%s' "$_sa_out" | grep -q '^saved$'; then
+            exit "$_sa_rc"
+        fi
+        # apply.sh 自己把 stdout 重定向进 apply.log，所以摘要要从日志尾部取
+        sh "$MODDIR/apply.sh" >/dev/null 2>&1
+        _sa_arc=$?
+        tail -n 2 "$MODDIR/apply.log" 2>/dev/null
+        _sa_rules=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
+        case "$_sa_rules" in ''|*[!0-9]*) _sa_rules=0 ;; esac
+        _sa_res=$(cat "$STATE/apply_result" 2>/dev/null)
+        printf 'rules=%s\napply_result=%s\napply_code=%s\n' "$_sa_rules" "${_sa_res:-unknown}" "$_sa_arc"
+        exit "$_sa_arc"
+        ;;
     set_config)
         lock_acquire "$STATE/apply.lock" 180 200 || exit 1
         trap 'lock_release "$STATE/apply.lock"' EXIT

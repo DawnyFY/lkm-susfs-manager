@@ -96,6 +96,15 @@ export async function saveBundle(configText: string, rules: Record<RuleName, str
   return exec(`${CTL} set_bundle '${buildBundlePayload(configText, rules)}'`);
 }
 
+// 「保存并应用」合并成一次 WebView 往返：以前是 set_bundle → apply → status 三次，
+// 每次 ksu.exec 都有固定开销，实测把 3 秒的活儿拖成半分钟。
+export async function saveBundleAndApply(
+  configText: string,
+  rules: Record<RuleName, string>,
+): Promise<ExecResult> {
+  return execCode(`${CTL} save_apply '${buildBundlePayload(configText, rules)}'`);
+}
+
 export async function getLogs(): Promise<string> {
   return exec(`${CTL} log`);
 }

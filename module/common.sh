@@ -1837,7 +1837,10 @@ backup_config() {
     _stamp=$(date '+%Y%m%d-%H%M%S' 2>/dev/null)
     if [ -n "$_stamp" ] && [ -d "$STATE/config_backup" ]; then
         mkdir -p "$STATE/config_backup/history/$_stamp" 2>/dev/null
-        for _f in config.ini sus_path.txt; do
+        # 历史快照必须覆盖全部配置文件：曾经只拷 config.ini + sus_path.txt，
+        # 结果一次误写把另外 6 个规则文件清空后，历史里根本没有它们可恢复。
+        for _f in config.ini pid_guard.conf sus_path.txt sus_path_loop.txt \
+                  sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt; do
             [ -f "$STATE/config_backup/$_f" ] && \
                 cp -f "$STATE/config_backup/$_f" "$STATE/config_backup/history/$_stamp/$_f" 2>/dev/null
         done

@@ -9,7 +9,7 @@ import { locale, t } from "../src/i18n";
 
 vi.mock("../src/api", async (original) => ({
   ...await original<typeof import("../src/api")>(),
-  getBundle: vi.fn(), saveBundle: vi.fn(), getStatus: vi.fn(),
+  getBundle: vi.fn(), saveBundle: vi.fn(), saveBundleAndApply: vi.fn(), getStatus: vi.fn(),
   getAnnouncement: vi.fn(), resumeAutoload: vi.fn(), getDiagnostic: vi.fn(),
   loadAndApply: vi.fn(), applyRules: vi.fn(),
 }));
@@ -34,6 +34,7 @@ beforeEach(() => {
   clearBanner();
   vi.mocked(api.getBundle).mockResolvedValue({ config: "# retained\nunknown_option=keep\nanonymous_stats=0\n", rules });
   vi.mocked(api.saveBundle).mockResolvedValue("ok");
+  vi.mocked(api.saveBundleAndApply).mockResolvedValue({ code: 0, stdout: "saved\nrules=16\napply_result=success\napply_code=0", stderr: "" });
   vi.mocked(api.getStatus).mockResolvedValue({});
   vi.mocked(api.getAnnouncement).mockResolvedValue({ summary: "", items: [] });
   vi.mocked(api.resumeAutoload).mockResolvedValue({ code: 0, stdout: "ok", stderr: "" });
@@ -52,7 +53,7 @@ describe("config capability controls", () => {
     await wrapper.get("#watchdog-minutes").setValue("12");
     await wrapper.get("#manager-name").setValue("KernelSU-Next");
     await clickText(wrapper, "common.save");
-    const [config, savedRules] = vi.mocked(api.saveBundle).mock.calls[0]!;
+    const [config, savedRules] = vi.mocked(api.saveBundleAndApply).mock.calls[0]!;
     for (const line of ["kernel_bl_hide=1", "use_fork_lkm=0", "susfs_log=1", "watchdog_minutes=12", "manager_name=KernelSU-Next", "unknown_option=keep", "anonymous_stats=0", "# retained"]) expect(config).toContain(line);
     expect(savedRules).toEqual(rules);
     expect(api.loadAndApply).not.toHaveBeenCalled(); expect(api.applyRules).not.toHaveBeenCalled();
@@ -65,26 +66,26 @@ describe("config capability controls", () => {
     expect((wrapper.get("#manager-name").element as HTMLInputElement).value).toBe("Next");
     await wrapper.get('[data-testid="use_fork_lkm"]').setValue(false);
     await clickText(wrapper, "common.save");
-    expect(vi.mocked(api.saveBundle).mock.calls[0]![0]).toContain("use_fork_lkm=0");
-    expect(vi.mocked(api.saveBundle).mock.calls[0]![0]).toContain("kernel_bl_hide=1");
+    expect(vi.mocked(api.saveBundleAndApply).mock.calls[0]![0]).toContain("use_fork_lkm=0");
+    expect(vi.mocked(api.saveBundleAndApply).mock.calls[0]![0]).toContain("kernel_bl_hide=1");
   });
   it.each(["-1", "1.5", "abc", "", "9007199254740992"])("rejects invalid watchdog %s before writing", async value => {
     const wrapper = render(ConfigTab); await flushPromises();
     await wrapper.get("#watchdog-minutes").setValue(value);
     await clickText(wrapper, "common.save");
-    expect(api.saveBundle).not.toHaveBeenCalled(); expect(state.banner.text).toContain(t("config.watchdog.invalid"));
+    expect(api.saveBundleAndApply).not.toHaveBeenCalled(); expect(state.banner.text).toContain(t("config.watchdog.invalid"));
   });
   it("preserves backend-valid display name punctuation", async () => {
     vi.mocked(api.getBundle).mockResolvedValue({ config: "manager_name=管理器:Next/v1\n", rules });
     const wrapper = render(ConfigTab); await flushPromises(); await clickText(wrapper, "common.save");
-    expect(vi.mocked(api.saveBundle).mock.calls[0]![0]).toContain("manager_name=管理器:Next/v1");
+    expect(vi.mocked(api.saveBundleAndApply).mock.calls[0]![0]).toContain("manager_name=管理器:Next/v1");
   });
   it("rejects invalid display name and allows clearing an override", async () => {
     const wrapper = render(ConfigTab); await flushPromises();
     await wrapper.get("#manager-name").setValue("two words"); await clickText(wrapper, "common.save");
-    expect(api.saveBundle).not.toHaveBeenCalled(); expect(state.banner.text).toContain(t("config.manager.invalid"));
+    expect(api.saveBundleAndApply).not.toHaveBeenCalled(); expect(state.banner.text).toContain(t("config.manager.invalid"));
     await wrapper.get("#manager-name").setValue(""); await clickText(wrapper, "common.save");
-    expect(vi.mocked(api.saveBundle).mock.calls[0]![0]).toContain("manager_name=");
+    expect(vi.mocked(api.saveBundleAndApply).mock.calls[0]![0]).toContain("manager_name=");
   });
 });
 

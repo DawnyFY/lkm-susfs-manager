@@ -7,7 +7,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 const api = vi.hoisted(() => ({
   // RULE_ORDER 是值不是类型，漏了它组件 loadAll 会直接抛错、页面停在加载态
   RULE_ORDER: ["sus_path", "sus_path_loop", "hide_modules", "skip_hide", "sus_mount", "try_umount", "sus_map"],
-  getBundle: vi.fn(), saveBundle: vi.fn(), applyRules: vi.fn(), getStatus: vi.fn(),
+  getBundle: vi.fn(), saveBundle: vi.fn(), saveBundleAndApply: vi.fn(), applyRules: vi.fn(), getStatus: vi.fn(),
   listKmis: vi.fn(), presetPaths: vi.fn(), importLegacy: vi.fn(), resetDefaults: vi.fn(),
   rescanScene: vi.fn(), getPropTargets: vi.fn(), setPropTargets: vi.fn(),
 }));
@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.getBundle.mockResolvedValue({ config: BASE, rules: EMPTY_RULES });
   api.saveBundle.mockResolvedValue("saved");
+  api.saveBundleAndApply.mockResolvedValue({ code: 0, stdout: "saved\nrules=16\napply_result=success\napply_code=0", stderr: "" });
   api.applyRules.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
   api.getStatus.mockResolvedValue({});
   api.listKmis.mockResolvedValue([]);
@@ -61,7 +62,7 @@ describe("配置页开关 → 保存 payload", () => {
     expect(save, "找不到保存按钮").toBeTruthy();
     await save!.trigger("click");
     await flushPromises();
-    const sent = api.saveBundle.mock.calls[0]?.[0] as string;
+    const sent = api.saveBundleAndApply.mock.calls[0]?.[0] as string;
     expect(typeof sent).toBe("string");
     const missing = SWITCHES.filter(k => !new RegExp("^" + k + "=1$", "m").test(sent));
     expect(missing, "这些开关没被写入: " + missing.join(", ")).toEqual([]);
