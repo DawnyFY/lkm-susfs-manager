@@ -455,11 +455,21 @@ validate_config_file() {
         esac
         # 合法字符但值域不对（auto_load=garbage）：放在字符/空白/引号检查之后，
         # 保证原有的报错优先级与文案不变。未知键仍原样放行。
+        # 布尔键：只接受 0/1
         case "$_key" in
-            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|replace_rules|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm)
+            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm)
                 case "$_val" in
                     0|1) ;;
                     *) _bad="line $_ln: $_key must be 0 or 1"; break ;;
+                esac
+                ;;
+            # replace_rules 是三值枚举，不是布尔：0=只追加 1=只撤本模块 2=整表清空。
+            # 上一版把它误放进布尔白名单，选「整表清空」后保存被拒（WebUI 报
+            # "replace_rules must be 0 or 1"），用户看到的是「开关保存后又自己关回去」。
+            replace_rules)
+                case "$_val" in
+                    0|1|2) ;;
+                    *) _bad="line $_ln: replace_rules must be 0, 1 or 2"; break ;;
                 esac
                 ;;
         esac

@@ -97,5 +97,16 @@ ok "fork 开启选 fork 包" "$pick" "$M/lib/fork/susfs_guard_lkm-test.ko"
 pick2=$(MODDIR="$M" CONFIG="$M/config" STATE="$M/state" use_fork_lkm=0 sh -c '. "$MODDIR/common.sh"; lkm_pick_ko test')
 ok "fork 关闭选官方包" "$pick2" "$M/lib/susfs_guard_lkm-test.ko"
 
+
+# 9) replace_rules 是三值枚举（0/1/2），不能被当成布尔拒掉
+sh "$M/ctl.sh" set_config "$(b64 'replace_rules=2')" > "$T/o9a" 2>&1
+ok "replace_rules=2 可保存" "$?" "0"
+sh "$M/ctl.sh" set_config "$(b64 'replace_rules=3')" > "$T/o9b" 2>&1
+rc=$?
+ok "replace_rules=3 被拒" "$rc" "1"
+ok "replace_rules 越界提示" "$(grep -c 'replace_rules must be 0, 1 or 2' "$T/o9b")" "1"
+sh "$M/ctl.sh" set_config "$(b64 'replace_rules=1')" > /dev/null 2>&1
+ok "replace_rules=1 可保存" "$(grep -c '^replace_rules=1$' "$M/config/config.ini")" "1"
+
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "HAS FAILURE"; exit 1
