@@ -29,7 +29,7 @@ It is no longer limited to the KernelSU family:
 - **Magisk**: rules are applied in the late_start stage
 - **APatch / KernelPatch**: experimental; the LKM is not loaded by default and must be explicitly allowed
 
-> **Experimental project.** KSU family has real-device cold/hot boot validation; Magisk has code-level support only; APatch has **basic on-device verification** (Xiaomi 11 Ultra: environment detection, install, status and rule apply) plus QEMU. Full boot-stage flow is not yet signed off. Flashing and rooting are risky; keep a recovery path.
+> **Experimental project.** KSU family has real-device cold/hot boot validation; Magisk has code-level support only; APatch has **basic on-device verification** on a Xiaomi 11 Ultra (`apd module install`, manager detection, integrity 57/57, safe skip when no SUSFS backend). Rule apply needs a SUSFS backend; boot-stage flow and multi-device differences are not accepted. Flashing and rooting are risky; keep a recovery path.
 
 ## Compatibility
 
@@ -37,7 +37,7 @@ It is no longer limited to the KernelSU family:
 |---|---|---|---|
 | KernelSU official / SukiSU / ReSukiSU / BakaSU / KernelSU Next | Full | SukiSU cold/hot boot tested; others code-compatible, not device-tested individually | post-fs-data → boot-completed |
 | Magisk | Full | Code-level support; no real-device cold boot test | post-fs-data → service |
-| APatch / KernelPatch | **Experimental** | Xiaomi 11 Ultra on-device **basic verification** (detection / install / status / rule apply) + QEMU GKI; boot-stage flow not accepted | post-fs-data → boot-completed, LKM denied by default |
+| APatch / KernelPatch | **Experimental** | Xiaomi 11 Ultra **basic verification**: `apd module install` + manager detection + integrity 57/57 + safe `skipped` without a backend; rule apply / boot-stage flow not accepted; plus QEMU GKI | post-fs-data → boot-completed, LKM denied by default |
 
 ## Quick start
 

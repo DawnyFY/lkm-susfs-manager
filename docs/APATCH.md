@@ -1,7 +1,8 @@
 # APatch 实验性支持
 
-> **结论先行：APatch 仍是实验性路径，但已完成基本验证**——在小米 11U（Android 13 / 5.4.210-qgki / APatch 环境）上
-> 跑通了环境识别、模块安装、状态读取与规则下发。**尚未**做开机阶段全链路与长期稳定性验证，不建议用于生产/主力设备。
+> **结论先行：APatch 仍是实验性路径，已完成基本验证。** 在小米 11U（Android 13 / 5.4.210-qgki / APatch 11289）上
+> 用 `apd module install` 装好了 1.3.3：管理器识别、完整性校验（57/57）、无 SUSFS 后端时安全跳过（`apply_result=skipped`）
+> 都符合预期。**未验收**：有 SUSFS 后端时的规则下发、开机阶段全链路、多机型差异。不建议用于生产/主力设备。
 
 ## 适用范围
 
@@ -33,13 +34,18 @@ su -c "sh /data/adb/modules/susfs_allinone/ctl.sh disallow_lkm"
 
 ## 已验证什么
 
-- **真机 APatch 环境（小米 11U `8f1005ac` / Android 13 / 5.4.210-qgki）**：
-  - APatch 环境识别：`/data/adb/ap`、`/data/adb/apd` 存在，`su -c id` 落在 `u:r:magisk:s0`；
-  - 模块安装、`module.prop` 版本读取、`ctl.sh status` 字段正常；
-  - 规则下发（apply）走通，内核侧路径计数正常；
-  - 在真机 mksh 上复核了三条关键脚本路径：信号清理（EXIT/TERM）、锁 TTL 回收策略
-    （存活持有者不被夺取 / 4×TTL 兜底 / 死进程立即回收）、`cfg_get` 与 `conf_get` 对 CRLF、
-    行内注释、重复键的解析差异。
+- **真机 APatch（小米 11U `8f1005ac` / Android 13 / 5.4.210-qgki / APatch 11289）**：
+  - **安装**：`apd module install` 成功，走的是 APatch 自己的安装流程（`customize.sh` 打印「管理器: APatch 11289」）；
+    内核 5.4.210 不在支持的 8 个 KMI 内，安装器如实报「未匹配内核」并写 `install_kmi.txt`，
+    **没有硬套一个错误的 LKM**；
+  - **完整性**：同步到运行目录后 `.cache.files` 57/57 一致，`integrity=ok`；
+  - **管理器识别**：`root_manager=APatch`、`apatch_userland=1`、`kernelpatch=0`、`allow_lkm=0`、
+    `coexist_mode=none`；
+  - **无后端时的行为**：`susfs_kernel=none`、`lkm_source=none` → `ctl.sh apply` 返回非零，
+    记 `apply_result=skipped`、`rules=0`、`apply_fails=0`——**没有把「什么都没做」报成成功**；
+  - **脚本级**：在真机 mksh 上复核信号清理（EXIT/TERM）、锁 TTL 回收策略、
+    `cfg_get`/`conf_get` 解析差异；
+  - 该机另装有更早的 `susfs_lkm_54`（v1.0-gki54，当前 `enabled=false`、未加载），本次未启用。
 - **QEMU GKI（6.6，kpimg d09）**：SUSFS LKM 可加载；规则隐藏/恢复可用。
 - **模块级 APatch 路径（QEMU 模拟 `/data/adb/ap`）**：
   - 默认自动加载 → 跳过；
@@ -51,6 +57,8 @@ su -c "sh /data/adb/modules/susfs_allinone/ctl.sh disallow_lkm"
 
 ## 未验证什么
 
+- **有 SUSFS 后端时的规则下发**：11U 内核 5.4.210 无 `/proc/susfs_*`，apply 只能验证「安全跳过」；
+  要验证真正下发，需先让该机的 `susfs_lkm_54` 提供节点（启用并重启，或手动 insmod）；
 - 真机**开机阶段全链路**（post-fs-data → boot-completed 在 APatch 下的完整时序）；
 - APatch 内核的 ABI / 符号 / CFI 差异在**多机型**上的复现（目前只有一台 11U）；
 - WebUI APatch 卡片在真机上的显示与按钮交互（未在 11U 上操作过）；

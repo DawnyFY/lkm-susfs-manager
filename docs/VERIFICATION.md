@@ -39,9 +39,12 @@ manifest `6f838a18…`（68 文件）。离线 **73 通过 / 0 失败 / 3 跳过
 
 - **KSU 真机（小米 15 Ultra / 6.6.77）**：fork LKM 加载 `resolved 126/126`、36 个参数、
   `integrity=ok`、`apply rc=0`、规则 16 条、内核侧 `/proc/susfs_path` 27 条。
-- **APatch 真机（小米 11 Ultra `8f1005ac` / Android 13 / 5.4.210-qgki）——基本验证**：
-  环境识别（`/data/adb/ap`、`apd`，`su` 落 `u:r:magisk:s0`）、模块安装、`ctl.sh status` 字段、
-  规则下发通过；并在真机 mksh 上复核信号清理、锁 TTL 回收策略与 `cfg_get`/`conf_get` 解析差异。
+- **APatch 真机（小米 11 Ultra `8f1005ac` / Android 13 / 5.4.210-qgki / APatch 11289）——基本验证**：
+  `apd module install` 安装成功；内核 5.4.210 不在支持 KMI 内 → 安装器报「未匹配内核」并写 `install_kmi.txt`，
+  未强装 LKM；同步后 `.cache.files` 57/57、`integrity=ok`；`root_manager=APatch`、`apatch_userland=1`、
+  `allow_lkm=0`、`coexist_mode=none`；无 SUSFS 后端时 `apply` 返回非零并记 `apply_result=skipped`、`rules=0`。
+  另在真机 mksh 上复核信号清理、锁 TTL 回收策略、`cfg_get`/`conf_get` 解析差异。
+  **未验证**：有 SUSFS 后端时的规则下发（该机需启用 `susfs_lkm_54` 才有 `/proc/susfs_*`）、开机阶段全链路。
 - 版本说明：1.3.4-dev 仅为开发线，从未发布；1.3.3 是 fork LKM 的首个发布版。
 
 ## 1.3.0（已发布 · 2026-11-22）

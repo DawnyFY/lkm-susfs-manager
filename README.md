@@ -31,7 +31,7 @@
 - **Magisk**：按 late_start 阶段应用规则
 - **APatch / KernelPatch**：实验性支持，默认拒绝外挂 LKM，需显式放行
 
-> **实验性项目。** KSU 系已做真机冷/热启动验证；Magisk 仅代码适配；APatch 已完成**基本验证**（小米 11U：环境识别、安装、状态读取与规则下发通过，开机全链路未验收）。刷机与 root 有风险，请自行评估恢复手段。
+> **实验性项目。** KSU 系已做真机冷/热启动验证；Magisk 仅代码适配；APatch 已在小米 11U 上完成**基本验证**（`apd module install` 安装成功、管理器识别、完整性 57/57、无 SUSFS 后端时安全跳过），**规则下发需有 SUSFS 后端**、开机全链路与多机型差异未验收。刷机与 root 有风险，请自行评估恢复手段。
 
 ## 支持矩阵
 
@@ -39,7 +39,7 @@
 |---|---|---|---|
 | KernelSU 官方 / SukiSU / ReSukiSU / BakaSU / KernelSU Next | 完整 | SukiSU 实机冷/热启动验证；其余代码兼容，未逐一实机 | post-fs-data → boot-completed |
 | Magisk | 完整 | 代码适配，未做真机冷启动 | post-fs-data → service |
-| APatch / KernelPatch | **实验性** | 小米 11U 真机**基本验证**（环境识别 / 安装 / 状态 / 规则下发）+ QEMU GKI；开机全链路未验收 | post-fs-data → boot-completed，默认拒绝 LKM |
+| APatch / KernelPatch | **实验性** | 小米 11U **基本验证**：`apd module install` 安装 + 管理器识别 + 完整性 57/57 + 无后端时安全跳过（`skipped`）；规则下发/开机链路未验收；另有 QEMU GKI | post-fs-data → boot-completed，默认拒绝 LKM |
 
 ## 快速开始
 
