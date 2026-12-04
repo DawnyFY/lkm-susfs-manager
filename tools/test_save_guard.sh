@@ -119,5 +119,18 @@ ok "带空格旧行被替换" "$(grep -c 'use_fork_lkm' "$M/config/config.ini")"
 ok "替换为规范形式" "$(grep -c '^use_fork_lkm=1$' "$M/config/config.ini")" "1"
 ok "cfg_get 读回 1" "$(cfg_get use_fork_lkm 0)" "1"
 
+
+# 11) 功能级开关：请求了但当前 LKM 无该参数时返回 2（unsupported），不是失败
+( . "$M/common.sh" >/dev/null 2>&1
+  kernel_bl_hide=1; apply_kernel_bl_hide >/dev/null 2>&1; echo "bh1=$?"
+  kernel_bl_hide=0; apply_kernel_bl_hide >/dev/null 2>&1; echo "bh0=$?"
+  prop_spoof=1; apply_prop_spoof >/dev/null 2>&1; echo "ps1=$?"
+  prop_spoof=0; apply_prop_spoof >/dev/null 2>&1; echo "ps0=$?"
+) > "$T/unsup.out" 2>&1
+ok "kernel_bl_hide 请求1无参数 → 2" "$(grep -c 'bh1=2' "$T/unsup.out")" "1"
+ok "kernel_bl_hide 请求0无参数 → 0" "$(grep -c 'bh0=0' "$T/unsup.out")" "1"
+ok "prop_spoof 请求1无参数 → 2" "$(grep -c 'ps1=2' "$T/unsup.out")" "1"
+ok "prop_spoof 请求0无参数 → 0" "$(grep -c 'ps0=0' "$T/unsup.out")" "1"
+
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "HAS FAILURE"; exit 1

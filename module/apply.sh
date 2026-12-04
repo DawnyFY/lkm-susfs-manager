@@ -735,13 +735,16 @@ if [ "$fake_cmdline" = "1" ] && [ -n "$fake_cmdline_value" ]; then
     fi
 fi
 
-if ! apply_kernel_bl_hide; then
-    _rule_fails=$((_rule_fails + 1))
-fi
+# 功能级开关：0=已处理 2=当前 LKM 不支持（不计失败） 其它=真失败
+_feat_unsup=0
+_ap_bh=0; apply_kernel_bl_hide || _ap_bh=$?
+case "$_ap_bh" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 
 # The proc view cannot reach the property areas; this layer rewrites their page cache instead.
-if ! apply_prop_spoof; then
-    _rule_fails=$((_rule_fails + 1))
+_ap_ps=0; apply_prop_spoof || _ap_ps=$?
+case "$_ap_ps" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
+if [ "$_feat_unsup" -gt 0 ] 2>/dev/null; then
+    echo "[i] 有 $_feat_unsup 项功能在当前 LKM 上不可用（需 fork LKM），已跳过；不计入失败"
 fi
 
 # 6. sus_mount

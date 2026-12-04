@@ -2680,8 +2680,11 @@ apply_kernel_bl_hide() {
     _bh_param=/sys/module/susfs_guard_lkm/parameters/kernel_bl_hide
     if [ ! -e "$_bh_param" ]; then
         [ "$_bh_want" = 0 ] && return 0
-        echo "[!] 当前内核模块未提供 kernel_bl_hide；请求未生效"
-        return 1
+        # 返回 2 = 功能不被当前 LKM 支持（官方 LKM 没有这个参数），不是「规则下发失败」。
+        # 线上 1.3.3 实测：用户开着这个开关但跑官方 LKM，apply 被判 partial 并上报
+        # 「2 条规则下发失败」，实际是功能未启用，容易误判成模块坏了。
+        echo "[i] kernel_bl_hide 需要 fork LKM（当前 LKM 无该参数），已跳过——不算失败"
+        return 2
     fi
     if ! { printf '%s\n' "$_bh_want" > "$_bh_param"; } 2>/dev/null; then
         echo "[!] kernel_bl_hide 写入失败；请求未生效"
@@ -2730,8 +2733,9 @@ apply_prop_spoof() {
     _ps_param=/sys/module/susfs_guard_lkm/parameters/prop_spoof
     if [ ! -e "$_ps_param" ]; then
         [ "$_ps_want" = 0 ] && return 0
-        echo "[!] 当前内核模块未提供 prop_spoof；请求未生效"
-        return 1
+        # 同 apply_kernel_bl_hide：返回 2 表示功能不被当前 LKM 支持，不计入规则失败
+        echo "[i] prop_spoof 需要 fork LKM（当前 LKM 无该参数），已跳过——不算失败"
+        return 2
     fi
     if ! { printf '%s\n' "$_ps_want" > "$_ps_param"; } 2>/dev/null; then
         echo "[!] prop_spoof 写入失败；请求未生效"
