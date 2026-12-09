@@ -73,16 +73,46 @@ proc_view_status: enabled=1 version=1 osrelease=1 version_signature=0 missed=0
 
 ### proc_view 产物状态（重要）
 
-源码层与真机验证都完成了，但**出货的 8 套 fork KO 仍是不含 proc_view 的旧产物**：
+**7/8 已换新产物，android12-5.10 仍是旧产物。**
 
-- 用 DDK 镜像重建出来的 KO 在 QEMU 矩阵里 5/8 被加载器拒绝（`loader_rc=2`）：
-  `lib/fork` 里 5.10/5.15/6.12/6.18 的 vermagic 与目标内核不一致——DDK 镜像给的是
-  `5.15.202-android13…` / `6.6.127-4k`，而旧产物是 `5.15.223` / `6.6.77`；
-- 旧产物来自项目自己的内核树（`/root/kb/base/out`、`/root/kb/trees/*`），用那份配方重建才能保持可加载性；
-- 因此 1.3.4 包内 fork KO 已回滚到 `d09ac91` 的已验证版本；
-- `tools/check_fork_features.py` 默认只告警（`STRICT_FORK_FEATURES=1` 可切硬门禁），等重编后再打开。
+可加载的构建配方（这次摸出来的）：**必须用与目标内核同源的那棵内核树**（`Module.symvers` 要匹配），
+而不是 DDK 镜像：
 
-### 其它真机事实
+```
+5.10 / 5.15 / 6.1 / 6.12 / 6.18 → /root/kb/trees/f-android1x-… 或 x-android1x-…
+6.6                            → /root/kb/6.6
+构建  make -C <tree> M=<src> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+        CC="clang --target=aarch64-linux-gnu" LD=ld.lld CROSS_COMPILE=aarch64-linux-gnu- modules
+     6.6/6.12/6.18 另加 KBUILD_MODPOST_WARN=1（部分符号由加载器在 insmod 时按 kallsyms 解析）
+     完成后 llvm-strip --strip-debug
+```
+
+QEMU 矩阵（36 项断言）实测：
+
+```
+android13-5.10  PASS=36 FAIL=0  loader_rc=0
+android13-5.15  PASS=36 FAIL=0  loader_rc=0
+android14-5.15  PASS=36 FAIL=0  loader_rc=0
+android14-6.1   PASS=36 FAIL=0  loader_rc=0
+android15-6.6   PASS=36 FAIL=0  loader_rc=0
+android16-6.12  PASS=36 FAIL=0  loader_rc=0
+android17-6.18  PASS=36 FAIL=0  loader_rc=0
+android12-5.10  loader_rc=2（见下）
+```
+
+**android12-5.10 为什么还没换**：这棵树（`f-android12-5.10`）的 `.config` 是 `CONFIG_KASAN=y`，
+产物带 `__asan_*` 未定义符号；而它自带的 QEMU `Image` 显然没开 KASAN，加载器解析不到这些符号 → `loader_rc=2`。
+`KCFLAGS=-fno-sanitize=kernel-address` 被顶层 flag 覆盖，关不掉。要么补一棵 KASAN 关的 5.10 树，
+要么用非 KASAN 配置重编该树的内核。在那之前 5.10 保留 `d09ac91` 的旧产物（无 proc_view），
+`tools/check_fork_features.py` 因此只告警。
+
+另外两条经验：
+
+- DDK 镜像（`ghcr.io/ylarod/ddk-min:android1x-*`）给的是另一套 config，重建出的 KO 在 5 个 KMI 上
+  被加载器拒绝，**不能用来出这一版产物**；
+- `make -C <tree>` 漏写目标会触发整核编译（十几分钟起步），这是我这次浪费掉的一段时间。
+
+### 其它真机事实### 其它真机事实
 
 - 安装新版后把**整个** `config/` 还原（含 `config.ini.default`）会让完整性变成 56/57，
   `load.sh` 的完整性闸门随即拒绝加载（`lkm_source=none`）。正确做法：只还原运行期配置
