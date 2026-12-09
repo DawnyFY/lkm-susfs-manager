@@ -391,6 +391,8 @@ status() {
         case "$_now$_mt" in *[!0-9]*) _age=999 ;; *) [ -n "$_now" ] && [ -n "$_mt" ] && _age=$((_now - _mt)) ;; esac
     fi
     [ "$_age" -gt 60 ] && _cf_run >/dev/null 2>&1 || true
+    printf 'proc_view_requested=%s\n' "$(cfg_get proc_view 0)"
+    printf 'proc_view_runtime=%s\n' "$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/proc_view_status" 2>/dev/null | sed -n 's/.*enabled=\([0-9]*\).*/\1/p')"
     printf 'integrity=%s\n' "$(_cf_state)"
     # WebUI 的隐私开关读这个字段（此前 49 个字段里没有它 → 界面永远显示"开"）
     printf 'kernel_bl_hide_requested=%s\n' "$(cfg_get kernel_bl_hide 0)"
@@ -457,7 +459,7 @@ validate_config_file() {
         # 保证原有的报错优先级与文案不变。未知键仍原样放行。
         # 布尔键：只接受 0/1
         case "$_key" in
-            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm|coexist_force_load|proc_view)
+            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|hide_dex2oat|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm|coexist_force_load|proc_view)
                 case "$_val" in
                     0|1) ;;
                     *) _bad="line $_ln: $_key must be 0 or 1"; break ;;
@@ -1237,39 +1239,28 @@ case "$1" in
         echo "saved"
         ;;
     switches_apply)
-        # 只应用两个内核开关（BL 视图 / 属性区重写）。保存配置后调用它，不必跑整轮 apply：
-        # 这两个开关只是往 /sys/module/.../parameters 写一个字节，成本远低于规则重建。
+        # 只应用内核侧开关：统一走 common.sh 的 apply_* 函数，避免这里再写一套手写参数
+        # （审计 H3：两套实现曾在 save_real_uname、空目标跳过、unsupported 语义上不一致）
         _sw_rc=0; _sw_msg=""
-        _sw_bh=$(cfg_get kernel_bl_hide 0); case "$_sw_bh" in 0|1) ;; *) _sw_bh=0 ;; esac
-        _sw_ps=$(cfg_get prop_spoof 0);     case "$_sw_ps" in 0|1) ;; *) _sw_ps=0 ;; esac
+        # cfg_load 会把配置读成全局变量，apply_* 函数依赖它们
+        cfg_load
+        _sw_bh=${kernel_bl_hide:-0}; case "$_sw_bh" in 0|1) ;; *) _sw_bh=0 ;; esac
+        _sw_ps=${prop_spoof:-0};     case "$_sw_ps" in 0|1) ;; *) _sw_ps=0 ;; esac
+        _sw_pv=${proc_view:-0};      case "$_sw_pv" in 0|1) ;; *) _sw_pv=0 ;; esac
         prop_targets_seed >/dev/null 2>&1 || true
-        if [ -e /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide ]; then
-            printf '%s\n' "$_sw_bh" > /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide 2>/dev/null || _sw_rc=1
-        elif [ "$_sw_bh" = "1" ]; then
-            _sw_msg="$_sw_msg kernel_bl_hide=unsupported"; _sw_rc=1
-        fi
-        if [ -e /sys/module/susfs_guard_lkm/parameters/prop_spoof ]; then
-            printf '%s\n' "$_sw_ps" > /sys/module/susfs_guard_lkm/parameters/prop_spoof 2>/dev/null || _sw_rc=1
-        elif [ "$_sw_ps" = "1" ]; then
-            _sw_msg="$_sw_msg prop_spoof=unsupported"; _sw_rc=1
-        fi
-        # proc_view：目标值复用 spoof_uname 的伪装内核，只在这里落参数
-        _sw_pv=$(cfg_get proc_view 0); case "$_sw_pv" in 0|1) ;; *) _sw_pv=0 ;; esac
-        if [ -e /sys/module/susfs_guard_lkm/parameters/proc_view ]; then
-            if [ "$_sw_pv" = "1" ]; then
-                _sw_pr=$(cfg_get spoof_uname_release "")
-                _sw_pvv=$(cfg_get spoof_uname_version "")
-                [ -n "$_sw_pr" ] && printf '%s\n' "$_sw_pr" > /sys/module/susfs_guard_lkm/parameters/proc_view_release 2>/dev/null
-                [ -n "$_sw_pvv" ] && printf '%s\n' "$_sw_pvv" > /sys/module/susfs_guard_lkm/parameters/proc_view_version 2>/dev/null
-            fi
-            printf '%s\n' "$_sw_pv" > /sys/module/susfs_guard_lkm/parameters/proc_view 2>/dev/null || _sw_rc=1
-        elif [ "$_sw_pv" = "1" ]; then
-            _sw_msg="$_sw_msg proc_view=unsupported"; _sw_rc=1
-        fi
-        _sw_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null)
-        _sw_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
-        _sw_pvs=$(cat /sys/module/susfs_guard_lkm/parameters/proc_view_status 2>/dev/null)
+        for _sw_f in apply_kernel_bl_hide apply_prop_spoof apply_proc_view; do
+            _sw_out=$($_sw_f 2>&1); _sw_c=$?
+            case "$_sw_c" in
+                0) ;;
+                2) _sw_msg="$_sw_msg ${_sw_f#apply_}=unsupported" ;;
+                *) _sw_msg="$_sw_msg ${_sw_f#apply_}=failed"; _sw_rc=1 ;;
+            esac
+            [ -n "$_sw_out" ] && printf '%s\n' "$_sw_out"
+        done
         printf 'kernel_bl_hide=%s prop_spoof=%s proc_view=%s\n' "$_sw_bh" "$_sw_ps" "$_sw_pv"
+        _sw_bl=$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/kernel_bl_hide_status" 2>/dev/null)
+        _sw_pp=$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/prop_spoof_status" 2>/dev/null)
+        _sw_pvs=$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/proc_view_status" 2>/dev/null)
         [ -n "$_sw_bl" ] && printf 'bl_status=%s\n' "$_sw_bl"
         [ -n "$_sw_pp" ] && printf 'prop_status=%s\n' "$_sw_pp"
         [ -n "$_sw_pvs" ] && printf 'pv_status=%s\n' "$_sw_pvs"

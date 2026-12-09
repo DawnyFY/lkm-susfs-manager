@@ -53,6 +53,8 @@ sus_mount
 try_umount
 bootloader
 force_bl_unlocked
+proc_view_requested
+proc_view_runtime
 integrity
 kernel_bl_hide_requested
 kernel_bl_hide_status
@@ -108,3 +110,5 @@ backend_kind
 coexist_mode
 description
 module_version
+proc_view_requested
+proc_view_runtime

@@ -415,13 +415,15 @@ async function doReset(): Promise<void> {
         <label class="row">
           <span>{{ t("config.prop_spoof") }}</span>
           <span class="switch"><input data-testid="prop_spoof" type="checkbox" :checked="isOn('prop_spoof')" @change="setOn('prop_spoof', ($event.target as HTMLInputElement).checked)" /><i /></span>
-
-      <div class="row">
-        <span>{{ t("config.proc_view") }}</span>
-        <span class="switch"><input data-testid="proc_view" type="checkbox" :checked="isOn('proc_view')" @change="setOn('proc_view', ($event.target as HTMLInputElement).checked)" /><i /></span>
-      </div>
-      <p class="hint">{{ t("config.proc_view.hint") }}</p>        </label>
+        </label>
         <p class="hint">{{ t("config.prop.hint") }}</p>
+
+        <label class="row">
+          <span>{{ t("config.proc_view") }}</span>
+          <span class="switch"><input data-testid="proc_view" type="checkbox" :checked="isOn('proc_view')" @change="setOn('proc_view', ($event.target as HTMLInputElement).checked)" /><i /></span>
+        </label>
+        <p class="hint">{{ t("config.proc_view.hint") }}</p>
+        <p class="hint" data-testid="pv-live">{{ t("config.switch.live") }}: {{ state.status.proc_view_runtime || t("status.unknown") }}</p>
         <p class="hint" data-testid="prop-live">{{ t("config.switch.live") }}: {{ state.status.prop_spoof_status || t("status.unknown") }}</p>
         <p v-if="switchNotice" class="hint" data-testid="switch-notice">{{ switchNotice }}</p>
         <div class="btn-row">

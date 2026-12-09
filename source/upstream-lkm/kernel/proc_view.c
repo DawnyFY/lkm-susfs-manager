@@ -92,6 +92,7 @@ struct pv_uts_ctx {
     int write;
     void *buffer;
     size_t *lenp;
+    size_t cap;      /* 入口处的 *lenp 才是缓冲容量；返回时它已被内核改成输出长度 */
 };
 
 static int pv_uts_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
@@ -101,23 +102,28 @@ static int pv_uts_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
     c->write  = (int)regs->regs[1];
     c->buffer = (void *)regs->regs[2];
     c->lenp   = (size_t *)regs->regs[3];
+    c->cap    = (c->lenp && !c->write) ? *c->lenp : 0;
     return 0;
 }
 
 static int pv_uts_return(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
     struct pv_uts_ctx *c = (void *)ri->data;
-    size_t want;
+    size_t n;
 
     if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp)
         return 0;
     if (!c->table || !c->table->procname || strcmp(c->table->procname, "osrelease"))
         return 0;
     if (!pv_rel[0]) return 0;
-    want = strlen(pv_rel) + 1;      /* sysctl 约定包含结尾 \0 */
-    if (want > *c->lenp) return 0;  /* 用户缓冲太小：保留内核原来的截断结果 */
-    memcpy(c->buffer, pv_rel, want);
-    *c->lenp = want;
+    /* 形状必须与真内核一致："<release>\n"，长度不含 NUL ——
+     * 带 NUL 或不带换行本身就是可识别的特征。 */
+    n = strlen(pv_rel);
+    if (n + 2 > c->cap)   /* 用入口处的容量判断，不能用返回时的 *lenp（那已是输出长度） */
+        return 0;
+    memcpy(c->buffer, pv_rel, n);
+    ((char *)c->buffer)[n] = '\n';
+    *c->lenp = n + 1;
     return 0;
 }
 
@@ -132,46 +138,49 @@ static struct kretprobe pv_uts_probe;
 
 /* /proc/version_signature：Android 上通常不存在（Ubuntu 专有）。
  * 存在时的形状是 "<vendor> <release> <generation>"，只替换看起来像 release 的那一段。 */
+/* /proc/version_signature 形状是 "<vendor> <release> <generation>"。
+ * 只替换看起来像 release 的那个 token。
+ * 注意：不能"边读边写同一块缓冲" —— 伪装值比原 token 长时，写入会盖掉后面还没读到的字节
+ * （审计 M1 的实测推演）。这里改成先读进快照，再从快照拼到输出缓冲。 */
 static int pv_vsig_return(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
     struct pv_seq_ctx *c = (void *)ri->data;
     struct seq_file *m = c->seq;
-    char tmp[PV_MAX * 2];
-    size_t i = 0, tok_start, tok_len, out = 0;
+    char src[PV_MAX * 2];
+    char dst[PV_MAX * 2];
+    size_t len, p = 0, out = 0;
     bool replaced = false;
 
     if (regs_return_value(regs) || !m || seq_has_overflowed(m) || m->count <= c->start)
         return 0;
     if (!pv_rel[0]) return 0;
-    if (m->count - c->start >= sizeof(tmp)) return 0;
-    while (c->start + i < m->count && i < sizeof(tmp) - 1) {
-        tmp[i] = m->buf[c->start + i];
-        i++;
-    }
-    tmp[i] = 0;
-    /* 逐 token 拼回；命中第一个"像 release"的 token 就换成伪装值 */
-    {
-        size_t p = 0;
-        while (tmp[p] && out < sizeof(tmp) - 1) {
-            while (tmp[p] == ' ' && out < sizeof(tmp) - 1) tmp[out++] = tmp[p++];
-            tok_start = p;
-            while (tmp[p] && tmp[p] != ' ' && tmp[p] != '\n') p++;
-            tok_len = p - tok_start;
-            if (tok_len && !replaced && pv_looks_like_release(tmp + tok_start, tok_len)) {
-                out += scnprintf(tmp + out, sizeof(tmp) - out, "%s", pv_rel);
-                replaced = true;
-            } else {
-                memmove(tmp + out, tmp + tok_start, tok_len);
-                out += tok_len;
-            }
-            while (tmp[p] && tmp[p] != ' ' && tmp[p] != '\n') p++;
-            if (tmp[p] == '\n') { tmp[out++] = '\n'; p++; }
+    len = m->count - c->start;
+    if (len >= sizeof(src) || len + strlen(pv_rel) + 2 >= sizeof(dst))
+        return 0;
+    memcpy(src, m->buf + c->start, len);
+    src[len] = 0;
+
+    while (p < len && out + 1 < sizeof(dst)) {
+        size_t tok_start, tok_len;
+        while (p < len && (src[p] == ' ' || src[p] == '\n') && out + 1 < sizeof(dst))
+            dst[out++] = src[p++];
+        tok_start = p;
+        while (p < len && src[p] != ' ' && src[p] != '\n') p++;
+        tok_len = p - tok_start;
+        if (tok_len && !replaced && pv_looks_like_release(src + tok_start, tok_len) &&
+            out + strlen(pv_rel) + 1 < sizeof(dst)) {
+            memcpy(dst + out, pv_rel, strlen(pv_rel));
+            out += strlen(pv_rel);
+            replaced = true;
+        } else if (tok_len && out + tok_len + 1 < sizeof(dst)) {
+            memcpy(dst + out, src + tok_start, tok_len);
+            out += tok_len;
         }
-        tmp[out] = 0;
     }
-    if (!replaced) return 0;
-    if (out + 1 > m->size - c->start) { m->count = m->size; return 0; }
-    memcpy(m->buf + c->start, tmp, out + 1);
+    if (!replaced || out + 1 > m->size - c->start)
+        return 0;
+    dst[out] = 0;
+    memcpy(m->buf + c->start, dst, out + 1);
     m->count = c->start + out;
     return 0;
 }
@@ -194,16 +203,21 @@ static int pv_set_locked(bool enable)
     if (enable) {
         if (!pv_rel[0] && !pv_ver[0])
             return -EINVAL;         /* 没给目标值：开了也没东西可写 */
+        /* 三个视图各自独立：某个符号在本内核不存在，只少那一个视图，不能整层放弃。 */
         pv_version_probe = pv_version_tmpl;
-        rc = register_kretprobe(&pv_version_probe);
-        if (rc) return rc;
-        pv_version_ok = true;
+        pv_version_ok = (register_kretprobe(&pv_version_probe) == 0);
+        if (!pv_version_ok)
+            pr_info("susfs_guard_lkm: proc_view: /proc/version hook unavailable\n");
         pv_uts_probe = pv_uts_tmpl;
         pv_osrel_ok = (register_kretprobe(&pv_uts_probe) == 0);
         if (!pv_osrel_ok)
             pr_info("susfs_guard_lkm: proc_view: osrelease hook unavailable\n");
         pv_vsig_probe = pv_vsig_tmpl;
         pv_vsig_ok = (register_kretprobe(&pv_vsig_probe) == 0);
+        if (!pv_version_ok && !pv_osrel_ok && !pv_vsig_ok) {
+            rc = -ENOENT;
+            return rc;
+        }
     } else {
         if (pv_vsig_ok) { unregister_kretprobe(&pv_vsig_probe); pv_vsig_ok = false; }
         if (pv_osrel_ok) { unregister_kretprobe(&pv_uts_probe); pv_osrel_ok = false; }
@@ -244,7 +258,7 @@ static int pv_status_get(char *buf, const struct kernel_param *kp)
     mutex_lock(&pv_lock);
 #if IS_ENABLED(CONFIG_KRETPROBES)
     n = scnprintf(buf, PAGE_SIZE,
-                  "enabled=%d version=%d osrelease=%d version_signature=%d missed=%d release=%s\n",
+                  "enabled=%d version=%d osrelease=%d version_signature=%d missed=%u release=%s\n",
                   pv_active, pv_version_ok, pv_osrel_ok, pv_vsig_ok,
                   READ_ONCE(pv_version_probe.nmissed),
                   pv_rel[0] ? pv_rel : "-");

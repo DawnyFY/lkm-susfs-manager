@@ -199,10 +199,23 @@ int main(void)
         if (!check("pv_version_real_gone", strstr(after_ver, version_release(before_ver)) == NULL)) goto done;
         /* 尾部（编译器信息 / 构建时间）必须原样保留：只换 release，不能把整行截断 */
         /* 尾部判定用内容特征，不用长度启发式：换短 release 本来就会让整行变短 */
-        if (!check("pv_version_tail_kept", strstr(after_ver, "SMP") != NULL)) goto done;
+        /* 用尾部独有串，而不是 "SMP"（假 version 里也有 SMP，那样接近恒真） */
+        if (!check("pv_version_tail_kept", strstr(after_ver, "PREEMPT") != NULL &&
+                                          strlen(after_ver) > strlen(PV_FAKE_REL) + 20)) goto done;
         /* 2) osrelease 必须整行等于伪装值 */
         if (!check("pv_osrelease_spoofed",
                    strncmp(after_rel, PV_FAKE_REL, strlen(PV_FAKE_REL)) == 0)) goto done;
+        /* 形状必须与真内核一致：以换行结尾、字节里没有 NUL —— 否则本身就是特征 */
+        {
+            unsigned char raw[256];
+            ssize_t rd;
+            int fd = open("/proc/sys/kernel/osrelease", O_RDONLY);
+            memset(raw, 0, sizeof(raw));
+            rd = fd >= 0 ? read(fd, raw, sizeof(raw)) : -1;
+            if (fd >= 0) close(fd);
+            if (!check("pv_osrelease_lineshape",
+                       rd > 1 && raw[rd - 1] == '\n' && memchr(raw, 0, (size_t)rd) == NULL)) goto done;
+        }
         /* 3) 关闭后必须回到内核真值（说明没有污染全局 utsname） */
         if (!check("pv_disable", write_file(PV_PARAM, "0\n") == 0)) goto done;
         if (!read_text("/proc/version", restored, sizeof(restored))) {

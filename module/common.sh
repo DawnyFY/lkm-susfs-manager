@@ -1679,11 +1679,20 @@ file_older_than() {
 # 用被改写的值去匹配会在伪装开启时选错 .ko（例如 6.12 内核匹配成 android15-6.6）。
 real_kernel_release() {
     _rk=""
-    # proc_view 会把 /proc/version 也改写成假值，此时不能用它判断真实内核（会选错 KMI）。
-    # 伪装前已落盘到 state/real_uname.txt，这里优先用它。
-    if [ "$(cfg_get proc_view 0)" = "1" ] && [ -f "$STATE/real_uname.txt" ]; then
+    # 判断 /proc/version 是否已被 proc_view 改写：拿它的 release 与内核参数里的目标值比对。
+    # 不能只看 cfg_get proc_view（配置开着不等于当前 LKM 真改写过，可能刚 insmod、参数已复位），
+    # 也不能只看存档（存档只在首次写入，内核升级后会过期）。
+    _pv_fake=$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/proc_view_release" 2>/dev/null)
+    _pv_is_fake=0
+    if [ -n "$_pv_fake" ]; then
+        _pv_now=$(sed -n 's/^Linux version \([^ ]*\) .*/\1/p' "${PROC_VERSION_FILE:-/proc/version}" 2>/dev/null | head -1)
+        [ "$_pv_now" = "$_pv_fake" ] && _pv_is_fake=1
+    fi
+    if [ "$_pv_is_fake" = "1" ]; then
         _rk=$(grep '^release=' "$STATE/real_uname.txt" 2>/dev/null | head -1 | cut -d= -f2-)
         [ -n "$_rk" ] && { printf '%s\n' "$_rk"; return 0; }
+        # 存档缺失时宁可返回空（让调用方明确失败），也不要拿伪装值去匹配 KMI
+        return 0
     fi
     # 1) /proc/version 来自内核 banner，通常不受 utsname 伪装影响
     #    路径可覆盖，便于离线测试
@@ -2726,7 +2735,7 @@ cfg_stage_key() {
 apply_proc_view() {
     _pvw=${proc_view:-0}
     case "$_pvw" in 0|1) ;; *) echo "[!] proc_view must be 0 or 1"; return 1 ;; esac
-    _pvd=/sys/module/susfs_guard_lkm/parameters
+    _pvd=${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}
     if [ ! -e "$_pvd/proc_view" ]; then
         [ "$_pvw" = 0 ] && return 0
         echo "[i] proc_view 需要 fork LKM（当前 LKM 无该参数），已跳过——不算失败"
@@ -2739,10 +2748,35 @@ apply_proc_view() {
             echo "[i] proc_view=1 但未配置伪装内核（spoof_uname_release/version 为空），跳过"
             return 0
         fi
-        # 改写前先把真实内核落盘：开启后 /proc/version 就不可信了
-        save_real_uname
-        [ -n "$_pvr" ] && printf "%s\n" "$_pvr" > "$_pvd/proc_view_release" 2>/dev/null
-        [ -n "$_pvv" ] && printf "%s\n" "$_pvv" > "$_pvd/proc_view_version" 2>/dev/null
+        # 只改 /proc 而 uname 仍是真值，等于把「uname 假 / proc 真」换成镜像版，同样不一致
+        if [ "${spoof_uname:-0}" != "1" ]; then
+            echo "[!] proc_view=1 但 spoof_uname=0：uname 仍是真值，两套读数不一致"
+        fi
+        # 改写前先把真实内核落盘：开启后 /proc/version 就不可信了。
+        # 必须 force —— 存档本来只在首次写入，内核升级后会过期，而这里是最后一个能看到真值的地方。
+        save_real_uname force
+        # 长度上限与改写层一致（PV_RW_ARG-1）：超长的值会被截断或丢弃，必须当场报错而不是假装成功
+        if [ "${#_pvr}" -gt 95 ] || [ "${#_pvv}" -gt 95 ]; then
+            echo "[!] proc_view 目标值过长（release=${#_pvr} version=${#_pvv}，上限 95）"
+            return 1
+        fi
+        # 已开启时先关掉再改目标：避免改写线程读到半新半旧的字符串（内核侧 M3）
+        if [ "$(cat "$_pvd/proc_view" 2>/dev/null)" = "1" ]; then
+            printf '%s\n' 0 > "$_pvd/proc_view" 2>/dev/null || true
+        fi
+        if [ -n "$_pvr" ]; then
+            { printf "%s\n" "$_pvr" > "$_pvd/proc_view_release"; } 2>/dev/null || { echo "[!] 写 proc_view_release 失败"; return 1; }
+            [ "$(cat "$_pvd/proc_view_release" 2>/dev/null)" = "$_pvr" ] || { echo "[!] proc_view_release 回读不一致（可能被截断）"; return 1; }
+        fi
+        if [ -n "$_pvv" ]; then
+            { printf "%s\n" "$_pvv" > "$_pvd/proc_view_version"; } 2>/dev/null || { echo "[!] 写 proc_view_version 失败"; return 1; }
+            [ "$(cat "$_pvd/proc_view_version" 2>/dev/null)" = "$_pvv" ] || { echo "[!] proc_view_version 回读不一致"; return 1; }
+        fi
+    fi
+    if [ "$_pvw" = "0" ]; then
+        # 清掉上次的目标值：用户清空输入框后，旧值不该留着影响下次开启
+        : > "$_pvd/proc_view_release" 2>/dev/null || true
+        : > "$_pvd/proc_view_version" 2>/dev/null || true
     fi
     if ! { printf "%s\n" "$_pvw" > "$_pvd/proc_view"; } 2>/dev/null; then
         echo "[!] proc_view 写入失败；请求未生效"
@@ -2751,7 +2785,14 @@ apply_proc_view() {
     _pvgot=$(cat "$_pvd/proc_view" 2>/dev/null)
     case "$_pvgot" in 1|Y|y) _pvgot=1 ;; 0|N|n) _pvgot=0 ;; esac
     [ "$_pvgot" = "$_pvw" ] || { echo "[!] proc_view 回读不匹配（got=$_pvgot）"; return 1; }
-    [ "$_pvw" = "1" ] && echo "[i] proc_view 已启用：/proc/version 与 osrelease 将显示伪装内核"
+    if [ "$_pvw" = "1" ]; then
+        _pvst=$(cat "$_pvd/proc_view_status" 2>/dev/null)
+        case "$_pvst" in
+            *"osrelease=1"*) echo "[i] proc_view 已启用：/proc/version 与 osrelease 均显示伪装内核" ;;
+            *"osrelease=0"*) echo "[!] proc_view 已启用，但 osrelease 视图未挂上（内核无该符号）：只有 /proc/version 生效" ;;
+            *)               echo "[i] proc_view 已启用" ;;
+        esac
+    fi
     return 0
 }
 

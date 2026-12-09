@@ -116,8 +116,14 @@ _ap_rule_prev=$(cat "$STATE/.apply_rules" 2>/dev/null)
 case "$_ap_rule_prev" in ''|*[!0-9]*) _ap_rule_prev=0 ;; esac
 _ap_now=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
 case "$_ap_now" in ''|*[!0-9]*) _ap_now=0 ;; esac
+# 功能级 LKM 参数（proc_view / kernel_bl_hide / prop_spoof）不在文件指纹里，且 insmod 后会被复位：
+# 只要有一个开着，就不能走快速路径，否则重启后开关静默失效（审计 H2）。
+_ap_feat_req=0
+if [ "${proc_view:-0}" = "1" ] || [ "${kernel_bl_hide:-0}" = "1" ] || [ "${prop_spoof:-0}" = "1" ]; then
+    _ap_feat_req=1
+fi
 if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules:-0}" != "2" ] \
-   && lkm_present && [ "$_ap_now" -ge "$_ap_rule_prev" ]; then
+   && [ "$_ap_feat_req" = "0" ] && lkm_present && [ "$_ap_now" -ge "$_ap_rule_prev" ]; then
     echo "[i] 配置未变、内核规则仍在（$_ap_now 条），跳过重复下发"
     backup_config
     touch_marker

@@ -86,6 +86,26 @@ int main(void)
         expect("入参换行被修剪", strstr(buf, "5.99.0-t\n") == NULL && strstr(buf, "5.99.0-t (") != NULL);
     }
 
+    /* 8) 编译器信息必须保留（删掉 compilerish 判定后这条会红） */
+    {
+        memset(buf, 0, sizeof(buf));
+        strcpy(buf, real);
+        n = pv_rewrite_version_line(buf, strlen(real), sizeof(buf), "5.99.0-android99-8-gdeadbeef", classic);
+        expect("编译器信息被保留（未被误替换）", strstr(buf, "root@DESKTOP-Q55Q497") != NULL);
+    }
+
+    /* 9) 超长 release（95 字符上限附近）：不能崩，且不产生半截 */
+    {
+        char longrel[96];
+        memset(longrel, 'x', 95);
+        longrel[95] = 0;
+        memset(buf, 0, sizeof(buf));
+        strcpy(buf, real);
+        n = pv_rewrite_version_line(buf, strlen(real), sizeof(buf), longrel, "");
+        expect("超长 release 不越界", n == -EINVAL || n == -ENOSPC || (n > 0 && n == (int)strlen(buf)));
+        expect("超长 release 后字符串终止", memchr(buf, 0, sizeof(buf)) != NULL);
+    }
+
     printf("\n%s\n", failures ? "HAS FAILURE" : "ALL PASS");
     return failures ? 1 : 0;
 }

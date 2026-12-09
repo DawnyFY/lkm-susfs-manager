@@ -140,7 +140,9 @@ ok "prop_spoof 请求0无参数 → 0" "$(grep -c 'ps0=0' "$T/unsup.out")" "1"
 ) > "$T/pv.out" 2>&1
 ok "proc_view 请求1无参数 → 2" "$(grep -c 'pv1=2' "$T/pv.out")" "1"
 ok "proc_view 请求0无参数 → 0" "$(grep -c 'pv0=0' "$T/pv.out")" "1"
-ok "配置默认值 0" "$(grep -c '^proc_view=0$' module/config/config.ini.default)" "1"
+DEF="$REPO/config/config.ini.default"
+[ -f "$DEF" ] || DEF="$REPO/module/config/config.ini.default"
+ok "配置默认值 0" "$(grep -c '^proc_view=0$' "$DEF")" "1"
 
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "HAS FAILURE"; exit 1

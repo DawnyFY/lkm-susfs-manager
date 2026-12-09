@@ -201,7 +201,7 @@
   "config.bl.hint": "Off by default and only meaningful with a fork that provides the parameter. Saving applies it (writes the kernel parameter; rule rebuild lives under Apply on the status page). It changes the global /proc/cmdline, /proc/bootconfig and /proc/device-tree views, never the real lock or hardware attestation.",
   "config.prop_spoof": "Property-area rewrite",
   "config.proc_view": "/proc view rewrite (fork LKM)",
-  "config.proc_view.hint": "Also rewrite /proc/version and /proc/sys/kernel/osrelease to the spoofed kernel above, so uname and /proc agree; fork LKM only",
+  "config.proc_view.hint": "Also rewrite /proc/version and /proc/sys/kernel/osrelease to the spoofed kernel set below, so uname and /proc agree; fork LKM only",
   "config.prop.hint": "Off by default. Saving applies it: the boot surface inside /dev/__properties__ follows the target values, with no serial bump and no change to the real BL or hardware attestation.",
   "config.switch.live": "Kernel status now",
   "config.switch.unsupported": "Configuration saved, but the loaded LKM has no such parameter; the switch did not take effect",
