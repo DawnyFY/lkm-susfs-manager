@@ -22,7 +22,7 @@
     "susfs_guard_lkm-android16-6.12.ko": "7051759ab8dd10099f83c7c4a0c9e6b98d18f81e6b49a22323b501133de0baa4",
     "susfs_guard_lkm-android17-6.18.ko": "3b5ea3ed23cb49bf7887df90e3e5f9db0fec8d6bfc23deef37bb6466214c6faa",
     "susfs_insmod": "31ba51ada59345dd7d259ffa19bf76bad602c17a29c29058fe3df3a28702d1cf",
-    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "07e2ead5fa244675ea83a8a249d1458a0fd891267d4fcbcf859dcbfdc1242b8f",
+    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "71cb510d04240a03bd30f5386f62b8c77e231b35d1315a33aee56b09a3856c55",
     "lib/fork/susfs_guard_lkm-android13-5.10.ko": "19f565d232192c67bcee2a124325687cfb18a00187d46e41d2ad4a6d9fa1a3d3",
     "lib/fork/susfs_guard_lkm-android13-5.15.ko": "f7d46dcbc01df125ecd42cfa756977f60db59882515e232f1f2f2899dd069fb0",
     "lib/fork/susfs_guard_lkm-android14-5.15.ko": "0adddbd78acf2ea9b73c64a1e9dd25f809b3723203ac77061717f3ee1f73344e",
@@ -120,7 +120,7 @@
       "version_crc_check": false,
       "versions_note": "保留 __versions 节但 sh_size=0，不构成跨厂商 ABI 兼容保证",
       "assets_sha256": {
-        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "07e2ead5fa244675ea83a8a249d1458a0fd891267d4fcbcf859dcbfdc1242b8f",
+        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "71cb510d04240a03bd30f5386f62b8c77e231b35d1315a33aee56b09a3856c55",
         "lib/fork/susfs_guard_lkm-android13-5.10.ko": "19f565d232192c67bcee2a124325687cfb18a00187d46e41d2ad4a6d9fa1a3d3",
         "lib/fork/susfs_guard_lkm-android13-5.15.ko": "f7d46dcbc01df125ecd42cfa756977f60db59882515e232f1f2f2899dd069fb0",
         "lib/fork/susfs_guard_lkm-android14-5.15.ko": "0adddbd78acf2ea9b73c64a1e9dd25f809b3723203ac77061717f3ee1f73344e",

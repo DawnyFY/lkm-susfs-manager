@@ -71,48 +71,64 @@ proc_view_status: enabled=1 version=1 osrelease=1 version_signature=0 missed=0
 - `version_signature=0`：该内核没有 `/proc/version_signature`（Android 通用情况），按设计自动跳过，
   不计失败。
 
-### proc_view 产物状态（重要）
+### proc_view 产物状态（8/8 已出货）
 
-**7/8 已换新产物，android12-5.10 仍是旧产物。**
-
-可加载的构建配方（这次摸出来的）：**必须用与目标内核同源的那棵内核树**（`Module.symvers` 要匹配），
-而不是 DDK 镜像：
+可加载的构建配方：**必须用与目标内核同源的那棵内核树**（`Module.symvers` 要匹配），而不是 DDK 镜像。
 
 ```
 5.10 / 5.15 / 6.1 / 6.12 / 6.18 → /root/kb/trees/f-android1x-… 或 x-android1x-…
 6.6                            → /root/kb/6.6
 构建  make -C <tree> M=<src> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
         CC="clang --target=aarch64-linux-gnu" LD=ld.lld CROSS_COMPILE=aarch64-linux-gnu- modules
-     6.6/6.12/6.18 另加 KBUILD_MODPOST_WARN=1（部分符号由加载器在 insmod 时按 kallsyms 解析）
      完成后 llvm-strip --strip-debug
 ```
 
-QEMU 矩阵（36 项断言）实测：
+QEMU 矩阵（每套 36 项断言）：**8/8 PASS，`loader_rc=0`**。
 
 ```
-android13-5.10  PASS=36 FAIL=0  loader_rc=0
-android13-5.15  PASS=36 FAIL=0  loader_rc=0
-android14-5.15  PASS=36 FAIL=0  loader_rc=0
-android14-6.1   PASS=36 FAIL=0  loader_rc=0
-android15-6.6   PASS=36 FAIL=0  loader_rc=0
-android16-6.12  PASS=36 FAIL=0  loader_rc=0
-android17-6.18  PASS=36 FAIL=0  loader_rc=0
-android12-5.10  loader_rc=2（见下）
+android12-5.10  PASS=36 FAIL=0  resolved 123/123
+android13-5.10  PASS=36 FAIL=0
+android13-5.15  PASS=36 FAIL=0
+android14-5.15  PASS=36 FAIL=0
+android14-6.1   PASS=36 FAIL=0
+android15-6.6   PASS=36 FAIL=0  resolved 125/125
+android16-6.12  PASS=36 FAIL=0
+android17-6.18  PASS=36 FAIL=0
 ```
 
-**android12-5.10 为什么还没换**：这棵树（`f-android12-5.10`）的 `.config` 是 `CONFIG_KASAN=y`，
-产物带 `__asan_*` 未定义符号；而它自带的 QEMU `Image` 显然没开 KASAN，加载器解析不到这些符号 → `loader_rc=2`。
-`KCFLAGS=-fno-sanitize=kernel-address` 被顶层 flag 覆盖，关不掉。要么补一棵 KASAN 关的 5.10 树，
-要么用非 KASAN 配置重编该树的内核。在那之前 5.10 保留 `d09ac91` 的旧产物（无 proc_view），
-`tools/check_fork_features.py` 因此只告警。
+#### android12-5.10 的失败与修复（已闭环）
 
-另外两条经验：
+直接原因是 **KASAN 插桩**，证据来自 `serial.log`，不是猜测：
 
-- DDK 镜像（`ghcr.io/ylarod/ddk-min:android1x-*`）给的是另一套 config，重建出的 KO 在 5 个 KMI 上
-  被加载器拒绝，**不能用来出这一版产物**；
-- `make -C <tree>` 漏写目标会触发整核编译（十几分钟起步），这是我这次浪费掉的一段时间。
+```
+susfs_insmod: undefined symbols: 135
+susfs_insmod: resolved 121/135; unresolved 14
+susfs_insmod: unresolved names: __asan_load8_noabort __asan_store8_noabort … __kasan_check_read …
+[    0.95] susfs_guard_lkm: Unknown symbol __asan_load8_noabort (err -2)
+susfs_insmod: init_module failed: errno 2 (ENOENT)
+```
 
-### 其它真机事实### 其它真机事实
+`f-android12-5.10` 的 `.config` 是 `CONFIG_KASAN=y`，插桩让模块带上 14 个强符号依赖，
+而 `__asan_*` / `__kasan_check_*` 只在 KASAN 内核里存在且不导出给模块。
+
+修复：模块 Makefile 加 `KASAN_SANITIZE := n`（kbuild 支持的按目录关闭开关，见 `scripts/Makefile.lib`）。
+重建后 `__asan`/`__kasan` 未定义符号 **0 个**，modpost **零报告**，总未定义 123 个（与旧产物一致），
+`resolved 123/123`，`loader_rc=0`。
+
+两条走过的弯路，记在这里避免重犯：
+
+- `KCFLAGS=-fno-sanitize=kernel-address` **无效**：实测符号数与模块体积都没变，因为插桩标志来自
+  `CFLAGS_KASAN`，和 `KCFLAGS` 不是同一条通道；
+- `KBUILD_MODPOST_WARN=1` **不能当修复用**：它只把 14 个 `ERROR: modpost` 变成 `WARNING`，
+  模块照旧生成、照旧在加载时死于同一批符号。5.10 最终版本不需要这个开关。
+
+`KBUILD_MODPOST_WARN=1` 目前只在 6.6/6.12/6.18 使用，原因是 `saved_boot_config` 这类符号没进
+`Module.symvers`、但内核实际提供，加载器运行时可解析——6.6 实测 `resolved 125/125; unresolved 0`，
+36 项断言全过，属于已验证的宽容而非掩盖。
+
+另：`make -C <tree>` 漏写目标会触发整核编译（十几分钟起步）。
+
+### 其它真机事实### 其它真机事实### 其它真机事实
 
 - 安装新版后把**整个** `config/` 还原（含 `config.ini.default`）会让完整性变成 56/57，
   `load.sh` 的完整性闸门随即拒绝加载（`lkm_source=none`）。正确做法：只还原运行期配置

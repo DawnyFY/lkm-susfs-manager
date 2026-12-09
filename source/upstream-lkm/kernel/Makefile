@@ -30,6 +30,18 @@ susfs_guard_lkm-objs += kallrecon/lib/core.o kallrecon/lib/access.o kallrecon/li
               kallrecon/lib/symbol.o kallrecon/lib/slide.o kallrecon/lib/fastboot.o \
               kallrecon/lib/hint.o kallrecon/lib/variant.o kallrecon/lib/anchor.o
 
+
+# Never KASAN-instrument this module.  The runtime helpers such changes need
+# (__asan_loadN_noabort / __asan_storeN_noabort / __kasan_check_read/write) live only
+# in a kernel built with CONFIG_KASAN and are not exported to modules, so a module
+# carrying them dies at load time with "Unknown symbol __asan_load8_noabort".
+# Measured on 5.10: the tree had CONFIG_KASAN=y, the module came out with 14
+# unresolved strong symbols, the loader reported "resolved 121/135" and refused it.
+# KCFLAGS=-fno-sanitize=kernel-address does NOT fix this (tried: symbol count and
+# module size were unchanged) because the instrumentation comes from CFLAGS_KASAN.
+# KASAN_SANITIZE is the kbuild-supported per-directory switch (scripts/Makefile.lib).
+KASAN_SANITIZE := n
+
 susfs_guard_lkm-objs += HooKern/hk.o HooKern/hk_ksym.o HooKern/hk_patch.o HooKern/hk_flush.o \
               HooKern/hk_inline.o
 
