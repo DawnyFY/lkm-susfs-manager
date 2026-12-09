@@ -31,6 +31,53 @@
 - 各版本按发布时的脚本数统计（见下方分段）；1.2.5 的 kallsyms 零地址回退已验证（1.2.4/r18.9 冷启动已验证）。
 - `check_zip` / `check_no_crlf` 通过。
 
+## 1.3.4（打包待发布 · 2026-12-09）
+
+构建：20,809,175 B，manifest `b7d9c1a2…`。离线 **76 通过 / 0 失败 / 3 跳过**、Vitest **174 项**、
+门禁 **7/7**；fork LKM 8 套 KMI 全部重编（含 proc_view 层）。
+
+### proc_view 真机验证（小米 15 Ultra / 6.6.77 / KernelSU）
+
+仅开 `proc_view`（不动 uname 伪装）：
+
+```
+开启前  uname -r      : 6.6.77-android15-8-gca30f3b4bef6-abogki440974771-4k
+        /proc/version : 6.6.77-…（真）
+        osrelease     : 6.6.77-…（真）
+
+开启后  uname -r      : 6.6.77-…（未变：这层只改 /proc）
+        /proc/version : Linux version 6.6.66-android15-8-gd43086512890-abogki
+                        (kleaf@build-host) (Android … clang 18.0.0 …) #1 SMP PREEMPT Mon Sep  1 06:06:55 UTC 2025
+        osrelease     : 6.6.66-android15-8-gd43086512890-abogki
+
+关闭后  /proc/version 与 osrelease 完全复原
+```
+
+走模块配置链路（`proc_view=1` + `spoof_uname=1` + 目标内核值 → `apply`）：
+
+```
+uname -r      : 6.6.66-android15-8-gd43086512890-abogki
+/proc/version : 6.6.66-…（release 已替换，编译器信息与构建时间原样）
+osrelease     : 6.6.66-…
+proc_view_status: enabled=1 version=1 osrelease=1 version_signature=0 missed=0
+```
+
+三种读数一致；改回 `proc_view=0` 后全部复原。
+
+两个结论：
+
+- **尾部保留与内核格式无关**：QEMU（`root@…` + Ubuntu clang）与真机（`kleaf@build-host` + Android clang）
+  两种形状都只替换 release 段，其余原样——这是把「整行重建」改成「原地 splice」的直接收益。
+- `version_signature=0`：该内核没有 `/proc/version_signature`（Android 通用情况），按设计自动跳过，
+  不计失败。
+
+### 其它真机事实
+
+- 安装新版后把**整个** `config/` 还原（含 `config.ini.default`）会让完整性变成 56/57，
+  `load.sh` 的完整性闸门随即拒绝加载（`lkm_source=none`）。正确做法：只还原运行期配置
+  （`config.ini`、规则 `*.txt`），随包默认值必须用新包的。已经踩过一次，记在这里。
+- 重载 LKM 无需重启：`rmmod susfs_guard_lkm` + `ctl.sh load` 即可，重载后 `rules=17`、`integrity=ok`。
+
 ## 1.3.3（已发布 · 2026-12-03）
 
 构建：20,365,913 B，sha256 `efbef380de74fd50c36ebb8ffb765d48dd64357b45f3b908730e841c5423534c`，
