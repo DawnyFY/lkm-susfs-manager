@@ -457,7 +457,7 @@ validate_config_file() {
         # 保证原有的报错优先级与文案不变。未知键仍原样放行。
         # 布尔键：只接受 0/1
         case "$_key" in
-            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm)
+            auto_load|anonymous_stats|hide_sus_mnts|avc_spoof|kernel_bl_hide|prop_spoof|skip_legit_mounts|auto_try_umount|skip_detection_paths|hide_vendor_sepolicy|vold_isolation|hide_ksu_loop|hide_revanced|hide_custom_rom|hide_compat_matrix|hide_gapps|hide_scene|fake_cmdline|spoof_uname|susfs_log|use_fork_lkm|coexist_force_load)
                 case "$_val" in
                     0|1) ;;
                     *) _bad="line $_ln: $_key must be 0 or 1"; break ;;

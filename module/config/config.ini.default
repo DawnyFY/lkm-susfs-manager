@@ -58,4 +58,6 @@ susfs_log=0
 #   0 = 用官方 ver2.3.0 LKM（默认，最稳）
 #   1 = 优先用 fork 版（多一个 /proc/susfs_path add_loop：路径稍后出现也能隐藏）
 # fork 版加载失败会自动回退官方版，不会让设备失去 SUSFS
+# 检测到其它 SUSFS LKM 时是否强行加载：0=拒绝（默认，防 panic/开机循环），1=允许共存
+coexist_force_load=0
 use_fork_lkm=0

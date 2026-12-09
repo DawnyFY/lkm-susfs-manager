@@ -198,7 +198,6 @@ fi
 restore_config_if_missing
 
 # 共存提示：内核里已有同族模块时，本次加载大概率撞 EEXIST/EBUSY。
-# 这里只提示不阻断 —— 有些设备是「别的模块先加载了同类 LKM」，我们要照常尝试并在失败时给出诊断。
 # 优先 /sys/module：本模块自己会隐藏 /proc/modules 里的条目，否则这个提示永远是空的
 _dl_prev=$(ls /sys/module 2>/dev/null | grep -E '^(susfs|kernelsu|ksu|kpatch|apatch|generic_pid_guard)' | head -n 6 | tr '\n' ' ')
 if [ -z "$_dl_prev" ]; then
@@ -208,6 +207,27 @@ fi
 if [ -n "$_dl_prev" ]; then
     echo "[i] 注意：内核里已有相关模块：$_dl_prev"
     echo "    若这些是别的模块加载的，本次加载可能失败（EEXIST/EBUSY）；失败时会打印共存诊断"
+fi
+
+# 只有「别的 SUSFS LKM」才是硬冲突：两套 SUSFS 钩子同时挂在 svc 上会导致 panic / 开机循环。
+# kernelsu / ksu / kpatch / apatch 是管理器或补丁本体，本模块就要和它们共存，不能拦。
+# 名字精确排除自己的 susfs_guard_lkm（加载后 /sys/module 里必然有它）。
+_dl_susfs_foreign=$(ls /sys/module 2>/dev/null | grep -E '^susfs' | grep -v '^susfs_guard_lkm$' \
+    | head -n 3 | tr '\n' ' ')
+if [ -n "$_dl_susfs_foreign" ]; then
+    if [ "$(cfg_get coexist_force_load 0)" = "1" ]; then
+        echo "[!] 检测到其它 SUSFS LKM：$_dl_susfs_foreign（已按 coexist_force_load=1 继续）"
+        echo "    两套 SUSFS 钩子叠加有 panic 风险，出问题请先卸载其中一个"
+    else
+        echo "[!] 检测到其它 SUSFS LKM：$_dl_susfs_foreign"
+        echo "    两套 SUSFS 钩子会同时挂在同一个内核上，实测会导致 panic / 开机重启循环。"
+        echo "    本次拒绝加载，避免重演无限重启（issue #12）。"
+        echo "    处理方式二选一："
+        echo "      1) 停用另一个加载 SUSFS 的模块后重启（推荐）"
+        echo "      2) 确认要共存：ctl.sh set_config coexist_force_load=1 后再加载"
+        pause_autoload
+        fail "检测到其它 SUSFS LKM：$_dl_susfs_foreign（已阻止加载以防 panic）"
+    fi
 fi
 
 # 用真实内核选 KMI：/proc/sys/kernel/osrelease 可能被本模块的 uname 伪装改写，
@@ -318,6 +338,37 @@ if [ "$rc" != "0" ]; then
         *"errno "*) _ins_errno=${_ins_out##*errno }; _ins_errno=${_ins_errno%%[!0-9]*} ;;
     esac
     case "$_ins_errno:$_ins_out" in
+        13:*|*EACCES*)
+            echo "[!] 内核拒绝加载模块（EACCES / Permission denied）"
+            echo "    与内核版本伪造无关：这是安全策略在 finit_module 阶段直接拒绝"
+            insmod_eacces_diagnose
+            # EACCES 有两种可救的情况：策略按调用者身份拒绝，换一条加载通道可能放行。
+            # KernelSU 的 ksud insmod 与 APatch 的 apd insmod 都走内核侧路径（后者是 jailbreak 模式），
+            # 与用户态直接 finit_module 的判定不完全相同。
+            _ei_tried=""
+            for _ei_c in /data/adb/ksu/bin/ksud /data/adb/ksud /data/adb/ap/bin/apd; do
+                [ -x "$_ei_c" ] || continue
+                case "$_ei_c" in
+                    *apd) _ei_args="insmod $KO" ;;
+                    *)    _ei_args="insmod $KO expose_proc=1" ;;
+                esac
+                echo "[i] 尝试用 $_ei_c 加载（另一条内核侧通道）"
+                load_guard_begin || exit 1
+                # shellcheck disable=SC2086
+                _ei_out=$("$_ei_c" $_ei_args 2>&1); _ei_rc=$?
+                _ei_tried="$_ei_tried $_ei_c(rc=$_ei_rc)"
+                printf "%s\n" "$_ei_out"
+                if [ "$_ei_rc" = "0" ] || susfs_kernel_ready; then
+                    echo "[i] 经 $_ei_c 加载成功"
+                    rc=0
+                    break
+                fi
+            done
+            if [ "$rc" != "0" ]; then
+                [ -n "$_ei_tried" ] && echo "[i] 已试过的通道:$_ei_tried"
+                echo "[i] 以上通道都失败时，基本可以确定是内核策略（签名 / modules_disabled / lockdown），不是模块本身的问题"
+            fi
+            ;;
         1:*|*EPERM*)
             echo "[!] 内核拒绝加载模块（EPERM / Operation not permitted）"
             echo "    常见原因（按概率）:"

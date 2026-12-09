@@ -121,8 +121,19 @@ if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules
     echo "[i] 配置未变、内核规则仍在（$_ap_now 条），跳过重复下发"
     backup_config
     touch_marker
-    sh "$MODDIR/pid_guard.sh" "$KMI" >/dev/null 2>&1 || true
+    # KMI / VERSION 在完整路径里是 293-309 行才算出来的，这里必须用上次持久化的值，
+    # 直接用 $KMI 会是空的（1.3.4 首版回归：pid_guard 收到空 KMI、描述没被改写）。
+    _fp_kmi=$(cat "$STATE/.kmi" 2>/dev/null); _fp_kmi=${_fp_kmi:-unknown}
+    _fp_ver=$(cat "$STATE/.version" 2>/dev/null); _fp_ver=${_fp_ver:-unknown}
+    sh "$MODDIR/pid_guard.sh" "$_fp_kmi" >/dev/null 2>&1 || true
+    # 关键：load.sh 在「LKM 已就绪、跳过加载」时会把模块描述写成「… 等待应用规则」，
+    # 管理器里就一直是"待应用"。这里必须把描述改写回"运行中"，否则用户点完首页的
+    # 「加载并应用」还是看到待应用（issue #13）。
+    _fp_rules=$(grep '^path=' /proc/susfs_path 2>/dev/null | grep -v '\[ours:' | sed 's/^path=//' | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
+    case "$_fp_rules" in ''|*[!0-9]*) _fp_rules=0 ;; esac
+    set_description "✅ 运行中 | $_fp_rules 条规则 | $_fp_kmi | $_fp_ver"
     _set_apply_result success
+    echo "[i] 描述已更新：运行中 | $_fp_rules 条规则 | $_fp_kmi"
     echo "=== apply ok (unchanged) ==="
     exit 0
 fi
@@ -1086,6 +1097,10 @@ if [ "${_rule_missing:-0}" -gt 0 ] 2>/dev/null; then
 else
     set_description "✅ 运行中 | $RULES 条规则 | $KMI | ${VERSION:-unknown}"
 fi
+# 持久化 KMI / VERSION：快速路径在完整路径的赋值之前退出，只能从这里取
+printf '%s\n' "$KMI" > "$STATE/.kmi" 2>/dev/null
+printf '%s\n' "${VERSION:-unknown}" > "$STATE/.version" 2>/dev/null
+
 # 记录本次成功 apply 的指纹与内核侧规则数：下次同样输入时走快速路径
 if [ -n "$_ap_digest" ]; then
     printf '%s\n' "$_ap_digest" > "$STATE/.apply_digest" 2>/dev/null

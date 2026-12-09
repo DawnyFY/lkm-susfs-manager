@@ -626,6 +626,7 @@ cfg_load() {
             replace_rules) replace_rules=$_v ;;
             hide_ksu_loop) hide_ksu_loop=$_v ;;
             use_fork_lkm) use_fork_lkm=$_v ;;
+            coexist_force_load) coexist_force_load=$_v ;;
             kernel_bl_hide) kernel_bl_hide=$_v ;;
             prop_spoof) prop_spoof=$_v ;;
             hide_revanced) hide_revanced=$_v ;;
@@ -2076,6 +2077,44 @@ errno_meaning() {
         61) echo "ENODATA（内核侧模块验签失败/缺签名：多半开了 CONFIG_MODULE_SIG_FORCE）" ;;
         *)  echo "" ;;
     esac
+}
+
+# EACCES(13) 专项诊断：把三个真实开关读出来打印，而不是只给一段泛泛的建议。
+# 路径都留了环境变量缝（INSMOD_*_FILE / INSMOD_MODULES_DIR），离线测试可替换。
+# 判定口径：
+#   modules_disabled=1        → 内核已关闭模块加载，LKM 路线不可行
+#   lockdown=integrity|confidentiality → 内核完整性策略，pkcs7 缺签名即 EACCES
+#   CONFIG_MODULE_SIG_FORCE=y → 必须用内核认可的证书签名
+#   SELinux Enforcing + avc denied → 策略拒绝 finit_module，需管理器放行
+insmod_eacces_diagnose() {
+    _ed_md=${INSMOD_MODULES_DISABLED_FILE:-/proc/sys/kernel/modules_disabled}
+    _ed_ld=${INSMOD_LOCKDOWN_FILE:-/sys/kernel/security/lockdown}
+    _ed_cg=${INSMOD_CONFIG_GZ_FILE:-/proc/config.gz}
+    _ed_md_v=$(cat "$_ed_md" 2>/dev/null)
+    _ed_ld_v=$(cat "$_ed_ld" 2>/dev/null)
+    [ -n "$_ed_md_v" ] && echo "[i] modules_disabled=$_ed_md_v"
+    [ -n "$_ed_ld_v" ] && echo "[i] lockdown=$_ed_ld_v"
+    if [ -r "$_ed_cg" ] && command -v zcat >/dev/null 2>&1; then
+        _ed_sig=$(zcat "$_ed_cg" 2>/dev/null | grep -E "^(CONFIG_MODULE_SIG_FORCE|CONFIG_MODULE_SIG)=|^CONFIG_SECURITY_LOCKDOWN" | tr "\n" " ")
+        [ -n "$_ed_sig" ] && echo "[i] 内核配置: $_ed_sig"
+    fi
+    _ed_se=$(getenforce 2>/dev/null)
+    [ -n "$_ed_se" ] && echo "[i] SELinux=$_ed_se"
+    # dmesg 里的拒绝原因：avc denied / module verification failed 两类最常见
+    if command -v dmesg >/dev/null 2>&1; then
+        _ed_dm=$(dmesg 2>/dev/null | tail -60 | grep -iE "avc: *denied|module verification failed|PKCS#7|Key was rejected|signature" | tail -3)
+        [ -n "$_ed_dm" ] && { echo "[i] 内核日志证据:"; printf "%s\n" "$_ed_dm" | sed "s/^/    /"; }
+    fi
+    case "$_ed_md_v" in
+        1) echo "[!] modules_disabled=1：内核已锁定模块加载，任何 LKM 都装不进去"
+           echo "    需要改用内核内置 SUSFS 的系统镜像，或换内核" ;;
+    esac
+    case "$_ed_ld_v" in
+        *integrity*|*confidentiality*)
+           echo "[!] lockdown 已启用：模块必须用内核信任的证书签名，未签名模块必然 EACCES" ;;
+    esac
+    # 返回值只用于「是否已给出结论」，不改变主流程
+    return 0
 }
 
 # 列出「其它会加载内核模块的模块」：装了的、未停用的、且带 .ko 的
