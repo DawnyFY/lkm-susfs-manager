@@ -22,6 +22,9 @@ susfs_guard_lkm-objs := bl_hide.o susfs_main.o susfs_main_data.o susfs_main_phys
 # 属性区重写层总是编进来，但它在 init 时用 kallsyms 自查所需符号；缺任何一个就自我禁用。
 # 这样一份通用 .ko 在任何 5.10~6.18 上都能加载，功能按内核实际能力开关。
 susfs_guard_lkm-objs += spoof_prop.o
+# /proc 视图重写层（/proc/version、osrelease、version_signature）：同样是编译期常驻、
+# 运行时按 kallsyms 自查符号，缺符号只少一个视图。
+susfs_guard_lkm-objs += proc_view.o
 
 susfs_guard_lkm-objs += kallrecon/lib/core.o kallrecon/lib/access.o kallrecon/lib/discover.o \
               kallrecon/lib/symbol.o kallrecon/lib/slide.o kallrecon/lib/fastboot.o \

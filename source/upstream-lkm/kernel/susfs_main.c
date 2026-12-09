@@ -12,6 +12,7 @@
 
 #include "bl_hide.h"
 #include "spoof_prop.h"
+#include "proc_view.h"
 #include "symbol_resolver.h"
 #include "ksu_allow_gate.h"	/* susfs_ksu_allow_kind: whether ksu_file applies at all */
 #include "patch_memory.h"	/* ksu_patch_memory_init(): the flush helper's name differs per kernel */
@@ -116,6 +117,7 @@ enum susfs_layer_id {
     SUSFS_L_HIDE_SYMS,
     SUSFS_L_BL_HIDE,
     SUSFS_L_SPOOF_PROP,
+    SUSFS_L_PROC_VIEW,
     SUSFS_L_COUNT,
 };
 
@@ -173,6 +175,7 @@ static struct susfs_layer {
     { "bl_hide", susfs_bl_hide_init, susfs_bl_hide_exit, false, -1 },
     /* Not a proc view: rewrites the property areas, which no proc hook can reach. */
     { "spoof_prop", susfs_spoof_prop_init, susfs_spoof_prop_exit, false, -1 },
+    { "proc_view", susfs_proc_view_init, susfs_proc_view_exit, false, -1 },
 };
 
 /* Diagnostic: make one layer's init fail, by 1-based index, to exercise the rollback path
@@ -185,7 +188,7 @@ static struct susfs_layer {
  *   1 fp_hook   2 hooks  3 ksu_umount_gate  4 ksu_allow_gate  5 lsm_hook  6 sus_path
  *   7 create_gate  8 opath  9 dirent  10 uname  11 kstat  12 sus_map  13 sus_mount
  *   14 cmdline  15 open_redirect  16 enable_log  17 avc_spoof  18 supercall
- *   19 hide_syms  20 bl_hide
+ *   19 hide_syms  20 bl_hide  21 spoof_prop  22 proc_view
  */
 static int fail_layer;
 module_param_named(fail_layer, fail_layer, int, 0644);
@@ -234,6 +237,7 @@ static const struct {
     { SUSFS_L_HIDE_SYMS, false },
     { SUSFS_L_BL_HIDE, false },
     { SUSFS_L_SPOOF_PROP, false },
+    { SUSFS_L_PROC_VIEW, false },
 };
 
 static int susfs_load_layer(int id, bool fatal)
