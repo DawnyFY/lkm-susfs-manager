@@ -1,6 +1,6 @@
 # LKM SUSFS管理器 v1.3.4
 
-> 产物 20,605,255 B / `c98afb9062fc72e1fa907a237ae33dc88b3c4a75a4b5479c4e1f68a2fed077c9` / manifest `7a10a408…`（68 文件）
+> 产物 20,808,023 B / `a741100586822335a45d21bd96af217fa74cf0fc51fefd2bea6b8701857dc0dc` / manifest `55cc347a…`（68 文件）
 
 1.3.4 修五类问题：**与另一套 SUSFS LKM 共存导致的无限重启**、**「保存并应用」慢**、
 **功能不受支持被误报成规则失败**、**加载失败看不出原因**，以及**首页「加载并应用」后一直显示待应用**。
@@ -73,6 +73,31 @@
 
 现在快速路径会：读取上次持久化的 `state/.kmi` 与 `state/.version`（快速路径早于 KMI 赋值，不能直接用变量）、
 重新统计规则数、并把描述写回「✅ 运行中 | N 条规则 | KMI | 版本」。
+
+## 新：fork LKM 的 proc_view 层（默认关闭）
+
+SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname 没动，所以 `uname -r` 是假值、
+`/proc/version` 仍是真值——这种「两套读数不一致」本身就是特征。fork LKM 现在多一层 `proc_view`，
+把这些文件视图也改写：
+
+| 文件 | 钩子 |
+||---|---|
+| `/proc/version` | `version_proc_show`（release 段替换，编译器信息与构建时间原样保留） |
+| `/proc/sys/kernel/osrelease` | `proc_do_uts_string`（整行替换） |
+| `/proc/version_signature` | 该内核存在时才挂；不存在则自动跳过 |
+
+开关是 sysfs 参数 `proc_view`（默认 0），目标值由 `proc_view_release` / `proc_view_version` 提供，
+`proc_view_status` 报告每个视图是否真的挂上（`version=1 osrelease=1 version_signature=0`）。
+
+只改读侧输出缓冲，**不改全局 utsname**：调度、ABI、模块校验都不受影响，也不会和本模块
+「用 /proc/version 取真实内核」的逻辑打架。
+
+已知边界：
+
+- `proc_view_version` 在 Android GKI 上通常不生效——那里的第一个括号组是编译器信息（含 `@`/`clang`），
+  按设计跳过，替换成假版本号只会更假；
+- 即便这三个文件都改了，检测方仍可从 `/sys/kernel/notes`、模块列表等交叉判断，
+  目标是**读数一致**，不是不可检测。
 
 ## 其他
 
