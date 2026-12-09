@@ -627,6 +627,7 @@ cfg_load() {
             hide_ksu_loop) hide_ksu_loop=$_v ;;
             use_fork_lkm) use_fork_lkm=$_v ;;
             coexist_force_load) coexist_force_load=$_v ;;
+            proc_view) proc_view=$_v ;;
             kernel_bl_hide) kernel_bl_hide=$_v ;;
             prop_spoof) prop_spoof=$_v ;;
             hide_revanced) hide_revanced=$_v ;;
@@ -1678,6 +1679,12 @@ file_older_than() {
 # 用被改写的值去匹配会在伪装开启时选错 .ko（例如 6.12 内核匹配成 android15-6.6）。
 real_kernel_release() {
     _rk=""
+    # proc_view 会把 /proc/version 也改写成假值，此时不能用它判断真实内核（会选错 KMI）。
+    # 伪装前已落盘到 state/real_uname.txt，这里优先用它。
+    if [ "$(cfg_get proc_view 0)" = "1" ] && [ -f "$STATE/real_uname.txt" ]; then
+        _rk=$(grep '^release=' "$STATE/real_uname.txt" 2>/dev/null | head -1 | cut -d= -f2-)
+        [ -n "$_rk" ] && { printf '%s\n' "$_rk"; return 0; }
+    fi
     # 1) /proc/version 来自内核 banner，通常不受 utsname 伪装影响
     #    路径可覆盖，便于离线测试
     _pv=${PROC_VERSION_FILE:-/proc/version}
@@ -2713,6 +2720,41 @@ cfg_stage_key() {
 }
 
 # Experimental fork-only proc view; independent of force_bl_unlocked and Android properties.
+# /proc 视图重写层（fork LKM 的 proc_view）。目标值复用 spoof_uname 的伪装值：
+# 用户只需要在一处填「我想伪装成哪个内核」，uname 与 /proc 两种读数就保持一致。
+# 返回：0 已处理 / 2 当前 LKM 不支持（不计失败）/ 其它 失败
+apply_proc_view() {
+    _pvw=${proc_view:-0}
+    case "$_pvw" in 0|1) ;; *) echo "[!] proc_view must be 0 or 1"; return 1 ;; esac
+    _pvd=/sys/module/susfs_guard_lkm/parameters
+    if [ ! -e "$_pvd/proc_view" ]; then
+        [ "$_pvw" = 0 ] && return 0
+        echo "[i] proc_view 需要 fork LKM（当前 LKM 无该参数），已跳过——不算失败"
+        return 2
+    fi
+    if [ "$_pvw" = "1" ]; then
+        _pvr=${spoof_uname_release:-}
+        _pvv=${spoof_uname_version:-}
+        if [ -z "$_pvr" ] && [ -z "$_pvv" ]; then
+            echo "[i] proc_view=1 但未配置伪装内核（spoof_uname_release/version 为空），跳过"
+            return 0
+        fi
+        # 改写前先把真实内核落盘：开启后 /proc/version 就不可信了
+        save_real_uname
+        [ -n "$_pvr" ] && printf "%s\n" "$_pvr" > "$_pvd/proc_view_release" 2>/dev/null
+        [ -n "$_pvv" ] && printf "%s\n" "$_pvv" > "$_pvd/proc_view_version" 2>/dev/null
+    fi
+    if ! { printf "%s\n" "$_pvw" > "$_pvd/proc_view"; } 2>/dev/null; then
+        echo "[!] proc_view 写入失败；请求未生效"
+        return 1
+    fi
+    _pvgot=$(cat "$_pvd/proc_view" 2>/dev/null)
+    case "$_pvgot" in 1|Y|y) _pvgot=1 ;; 0|N|n) _pvgot=0 ;; esac
+    [ "$_pvgot" = "$_pvw" ] || { echo "[!] proc_view 回读不匹配（got=$_pvgot）"; return 1; }
+    [ "$_pvw" = "1" ] && echo "[i] proc_view 已启用：/proc/version 与 osrelease 将显示伪装内核"
+    return 0
+}
+
 apply_kernel_bl_hide() {
     _bh_want=${kernel_bl_hide:-0}
     case "$_bh_want" in 0|1) ;; *) echo "[!] kernel_bl_hide must be 0 or 1"; return 1 ;; esac

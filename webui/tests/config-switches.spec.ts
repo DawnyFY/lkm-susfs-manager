@@ -49,7 +49,7 @@ const SWITCHES = [
   "auto_load", "hide_sus_mnts", "avc_spoof", "use_fork_lkm", "kernel_bl_hide", "prop_spoof",
   "susfs_log", "auto_try_umount", "skip_detection_paths",
   "hide_ksu_loop", "hide_revanced", "hide_custom_rom", "hide_compat_matrix", "hide_gapps", "hide_dex2oat", "hide_scene",
-  "hide_vendor_sepolicy", "vold_isolation", "fake_cmdline", "spoof_uname",
+  "hide_vendor_sepolicy", "vold_isolation", "fake_cmdline", "spoof_uname", "proc_view",
 ];
 
 describe("配置页开关 → 保存 payload", () => {

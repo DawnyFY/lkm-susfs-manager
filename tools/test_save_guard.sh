@@ -132,5 +132,15 @@ ok "kernel_bl_hide 请求0无参数 → 0" "$(grep -c 'bh0=0' "$T/unsup.out")" "
 ok "prop_spoof 请求1无参数 → 2" "$(grep -c 'ps1=2' "$T/unsup.out")" "1"
 ok "prop_spoof 请求0无参数 → 0" "$(grep -c 'ps0=0' "$T/unsup.out")" "1"
 
+
+# 12) proc_view：无该参数时返回 2（unsupported），配置 0 时返回 0
+( . "$M/common.sh" >/dev/null 2>&1
+  proc_view=1; apply_proc_view >/dev/null 2>&1; echo "pv1=$?"
+  proc_view=0; apply_proc_view >/dev/null 2>&1; echo "pv0=$?"
+) > "$T/pv.out" 2>&1
+ok "proc_view 请求1无参数 → 2" "$(grep -c 'pv1=2' "$T/pv.out")" "1"
+ok "proc_view 请求0无参数 → 0" "$(grep -c 'pv0=0' "$T/pv.out")" "1"
+ok "配置默认值 0" "$(grep -c '^proc_view=0$' module/config/config.ini.default)" "1"
+
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "HAS FAILURE"; exit 1

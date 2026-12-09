@@ -60,4 +60,7 @@ susfs_log=0
 # fork 版加载失败会自动回退官方版，不会让设备失去 SUSFS
 # 检测到其它 SUSFS LKM 时是否强行加载：0=拒绝（默认，防 panic/开机循环），1=允许共存
 coexist_force_load=0
+# /proc 视图重写（fork LKM 的 proc_view 层）：把 /proc/version 与 /proc/sys/kernel/osrelease
+# 也改成 spoof_uname 的伪装内核，避免「uname 是假值、/proc 是真值」的两套读数。默认关闭。
+proc_view=0
 use_fork_lkm=0

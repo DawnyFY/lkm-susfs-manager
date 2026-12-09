@@ -56,6 +56,7 @@ const BOOL_KEYS = [
   "use_fork_lkm",
   "kernel_bl_hide",
   "prop_spoof",
+  "proc_view",
   "susfs_log",
   "auto_try_umount",
   "skip_detection_paths",
@@ -414,7 +415,12 @@ async function doReset(): Promise<void> {
         <label class="row">
           <span>{{ t("config.prop_spoof") }}</span>
           <span class="switch"><input data-testid="prop_spoof" type="checkbox" :checked="isOn('prop_spoof')" @change="setOn('prop_spoof', ($event.target as HTMLInputElement).checked)" /><i /></span>
-        </label>
+
+      <div class="row">
+        <span>{{ t("config.proc_view") }}</span>
+        <span class="switch"><input data-testid="proc_view" type="checkbox" :checked="isOn('proc_view')" @change="setOn('proc_view', ($event.target as HTMLInputElement).checked)" /><i /></span>
+      </div>
+      <p class="hint">{{ t("config.proc_view.hint") }}</p>        </label>
         <p class="hint">{{ t("config.prop.hint") }}</p>
         <p class="hint" data-testid="prop-live">{{ t("config.switch.live") }}: {{ state.status.prop_spoof_status || t("status.unknown") }}</p>
         <p v-if="switchNotice" class="hint" data-testid="switch-notice">{{ switchNotice }}</p>

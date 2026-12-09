@@ -754,6 +754,10 @@ case "$_ap_bh" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$(
 # The proc view cannot reach the property areas; this layer rewrites their page cache instead.
 _ap_ps=0; apply_prop_spoof || _ap_ps=$?
 case "$_ap_ps" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
+
+# /proc/version + osrelease 视图重写（fork LKM 的 proc_view 层）
+_ap_pv=0; apply_proc_view || _ap_pv=$?
+case "$_ap_pv" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 if [ "$_feat_unsup" -gt 0 ] 2>/dev/null; then
     echo "[i] 有 $_feat_unsup 项功能在当前 LKM 上不可用（需 fork LKM），已跳过；不计入失败"
 fi

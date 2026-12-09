@@ -200,6 +200,8 @@
   "config.kernel_bl_hide": "",
   "config.bl.hint": "",
   "config.prop_spoof": "",
+  "config.proc_view": "",
+  "config.proc_view.hint": "",
   "config.prop.hint": "",
   "config.switch.live": "",
   "config.switch.unsupported": "",

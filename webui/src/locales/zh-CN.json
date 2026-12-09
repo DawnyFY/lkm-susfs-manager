@@ -200,6 +200,8 @@
   "config.kernel_bl_hide": "实验性内核 BL 视图",
   "config.bl.hint": "默认关闭；仅支持该参数的 fork 有效。保存即应用（写内核参数，规则重建在状态页的「仅应用配置」）。影响全局 /proc/cmdline、/proc/bootconfig 与 /proc/device-tree 视图，不改变真实锁或硬件证明。",
   "config.prop_spoof": "属性区重写",
+  "config.proc_view": "/proc 视图重写（fork LKM）",
+  "config.proc_view.hint": "把 /proc/version 与 /proc/sys/kernel/osrelease 也改成上面的伪装内核，避免「uname 假、/proc 真」两套读数；仅在 fork LKM 上可用",
   "config.prop.hint": "默认关闭。保存即应用：把 /dev/__properties__ 里的启动面改成目标值，不推进 serial、不改变真实 BL 或硬件证明。",
   "config.switch.live": "当前内核状态",
   "config.switch.unsupported": "已保存配置，但内核模块没有提供对应参数；开关未生效",
