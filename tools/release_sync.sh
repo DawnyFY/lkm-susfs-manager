@@ -124,6 +124,8 @@ gate check_no_crlf        "$PY" tools/check_no_crlf.py
 gate check_multiline_literals "$PY" tools/check_multiline_literals.py
 gate check_update_json    "$PY" tools/check_update_json.py
 gate check_license_compliance "$PY" tools/check_license_compliance.py "$ZIP"
+# 产物特性门禁：8 套 fork KO 必须真的含各层（检查的是包内字节，不是文件名）
+gate check_fork_features "$PY" tools/check_fork_features.py "$ZIP"
 rm -f "$GATE_LOG"
 [ "$GATE_RC" = "0" ] || fail "门禁未通过（见上）"
 

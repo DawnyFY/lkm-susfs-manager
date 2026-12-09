@@ -33,7 +33,7 @@
 
 ## 1.3.4（打包待发布 · 2026-12-09）
 
-构建：20,809,175 B，manifest `b7d9c1a2…`。离线 **76 通过 / 0 失败 / 3 跳过**、Vitest **174 项**、
+构建：20,810,795 B，sha256 `ae21d0e17c0b8d7a…`，manifest `6d7c2c9d…`。离线 **76 通过 / 0 失败 / 3 跳过**、Vitest **174 项**、
 门禁 **7/7**；fork LKM 8 套 KMI 全部重编（含 proc_view 层）。
 
 ### proc_view 真机验证（小米 15 Ultra / 6.6.77 / KernelSU）
@@ -70,6 +70,17 @@ proc_view_status: enabled=1 version=1 osrelease=1 version_signature=0 missed=0
   两种形状都只替换 release 段，其余原样——这是把「整行重建」改成「原地 splice」的直接收益。
 - `version_signature=0`：该内核没有 `/proc/version_signature`（Android 通用情况），按设计自动跳过，
   不计失败。
+
+### proc_view 产物状态（重要）
+
+源码层与真机验证都完成了，但**出货的 8 套 fork KO 仍是不含 proc_view 的旧产物**：
+
+- 用 DDK 镜像重建出来的 KO 在 QEMU 矩阵里 5/8 被加载器拒绝（`loader_rc=2`）：
+  `lib/fork` 里 5.10/5.15/6.12/6.18 的 vermagic 与目标内核不一致——DDK 镜像给的是
+  `5.15.202-android13…` / `6.6.127-4k`，而旧产物是 `5.15.223` / `6.6.77`；
+- 旧产物来自项目自己的内核树（`/root/kb/base/out`、`/root/kb/trees/*`），用那份配方重建才能保持可加载性；
+- 因此 1.3.4 包内 fork KO 已回滚到 `d09ac91` 的已验证版本；
+- `tools/check_fork_features.py` 默认只告警（`STRICT_FORK_FEATURES=1` 可切硬门禁），等重编后再打开。
 
 ### 其它真机事实
 

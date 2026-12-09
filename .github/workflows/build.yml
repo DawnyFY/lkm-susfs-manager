@@ -57,6 +57,9 @@ jobs:
           # 分块读截断窗口这条以前只能静态推断，现在有回归守卫。
           cc -O0 -Wall -Werror -Isource/upstream-lkm/kernel -o /tmp/test_bl_hide tools/test_bl_hide_rewrite.c
           /tmp/test_bl_hide
+          # proc_view 的行改写（release 替换 / 尾部保留 / 换行折叠 / ENOSPC）
+          cc -O2 -Wall -Wextra -Werror -Isource/upstream-lkm/kernel -o /tmp/test_proc_view tools/test_proc_view_rewrite.c
+          /tmp/test_proc_view
 
       - name: Offline unit tests
         run: |
