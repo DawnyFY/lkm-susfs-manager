@@ -93,12 +93,14 @@ while [ "$i" -lt 3 ]; do
 
     if [ "$NOW" = "$prev" ]; then
         echo "   收敛：manifest $NOW"
+        CONVERGED=1
         break
     fi
     echo "   manifest $NOW（三元组已更新，需再跑一轮确认稳定）"
     prev=$NOW
 done
-[ "$NOW" = "$prev" ] || fail "3 轮内没收敛，manifest 仍在变化：检查是否有文件在构建期间被改写"
+# 旧写法把 prev=$NOW 放在判断之后，循环耗尽时两者天然相等，永远报不了「没收敛」。
+[ "${CONVERGED:-0}" = "1" ] || fail "3 轮内没收敛，manifest 仍在变化：检查是否有文件在构建期间被改写"
 
 # ---- 3) 门禁（按当前 zip）----
 echo "== 门禁"
@@ -126,6 +128,13 @@ gate check_update_json    "$PY" tools/check_update_json.py
 gate check_license_compliance "$PY" tools/check_license_compliance.py "$ZIP"
 # 产物特性门禁：8 套 fork KO 必须真的含各层（检查的是包内字节，不是文件名）
 gate check_fork_features "$PY" tools/check_fork_features.py "$ZIP"
+# 布局门禁：包内 fork KO 的 this_module 段大小与 init/exit 偏移必须与参考表一致。
+# 校验对象是 ZIP 内容（不是工作树），避免「工作树对、包里的字节不对」这种漏检。
+# 通过只代表这两个字段对齐，不代表 CFI 类型哈希、符号 CRC 或结构外接口兼容。
+gate check_module_layout "$PY" tools/check_module_layout.py --zip "$ZIP"
+# CFI 门禁：内核开了 kCFI/CFI 时，模块里的间接调用必须带类型哈希，否则内核在调用点
+# 校验失败触发 trap（console=ttynull 下表现为静默复位）。6.1+ 查 kCFI 检查序列，5.10/5.15 查 LLVM CFI。
+gate check_cfi_sites "$PY" tools/check_cfi_sites.py --zip "$ZIP"
 rm -f "$GATE_LOG"
 [ "$GATE_RC" = "0" ] || fail "门禁未通过（见上）"
 

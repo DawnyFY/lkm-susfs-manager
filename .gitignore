@@ -37,3 +37,13 @@ __pycache__/
 # Reviewed QEMU evidence, not transient runtime logs
 !docs/qemu-133/*/serial.log
 !docs/qemu-133/*/build.log
+
+# 内核模块构建产物（DDK 构建在容器内进行，本地源码树不该留这些）
+source/upstream-lkm/kernel/*.o
+source/upstream-lkm/kernel/.*.cmd
+source/upstream-lkm/kernel/*.mod.c
+source/upstream-lkm/kernel/*.ko
+source/upstream-lkm/kernel/Module.symvers
+source/upstream-lkm/kernel/modules.order
+source/upstream-lkm/kernel/.tmp_versions/
+source/upstream-lkm/kernel/*.a

@@ -20,6 +20,11 @@ out=$( ( MODDIR="$TMP/m"; CONFIG="$TMP/m/config"; SUSFS_TEST_HOOK=1; KERNELPATCH
 chk "有 bin/apd → APatch" "$out" "yes"
 out=$( ( MODDIR="$TMP/m"; CONFIG="$TMP/m/config"; KERNELPATCH_MARKER_DIR="$KP"; . "$REPO/common.sh"; kernelpatch_present && echo yes || echo no ) )
 chk "未开测试钩子时环境变量无效" "$out" "no"
+# 换过管理器的机器：apd 文件还在，但 KernelSU/Magisk 在跑 → 必须判成「不是 APatch」
+out=$( ( MODDIR="$TMP/m"; CONFIG="$TMP/m/config"; SUSFS_TEST_HOOK=1; KERNELPATCH_MARKER_DIR="$KP"; OTHER_MANAGER_RUNNING=1; . "$REPO/common.sh"; kernelpatch_present && echo yes || echo no ) )
+chk "有 bin/apd 但 KernelSU 在跑 → 不算 APatch" "$out" "no"
+out=$( ( MODDIR="$TMP/m"; CONFIG="$TMP/m/config"; SUSFS_TEST_HOOK=1; KERNELPATCH_MARKER_DIR="$KP"; OTHER_MANAGER_RUNNING=0; . "$REPO/common.sh"; kernelpatch_present && echo yes || echo no ) )
+chk "有 bin/apd 且无别的管理器 → 仍算 APatch" "$out" "yes"
 
 # ---------- 2) pstore 判据与 crash_ack ----------
 PS="$TMP/pstore"; mkdir -p "$PS"; M2="$TMP/m2"; mkdir -p "$M2/state"

@@ -1,0 +1,46 @@
+{
+  "schema": "module-layout-v1",
+  "provenance": "全部数值来自按目标 GKI 等价配置（CONFIG_CFI_CLANG=y；6.1+ kCFI，5.10/5.15 LTO_CLANG_THIN+LLVM CFI；CONFIG_DEBUG_INFO_BTF_MODULES=y）的本地构建实测。android15-6.6 已与设备导出 BTF（/sys/kernel/btf/vmlinux, sha256 b7d6c936…, struct module size=1536 init=0x188 exit=0x5b8）交叉核对；其余 7 个 KMI 尚无独立设备 BTF 印证。注意：这次发现旧的参考表是按未开 CFI 的配置测的，开启 CFI 后 init 偏移变化 8 字节、12-5.10 段大小由 1088 变 1024。",
+  "kmi": {
+    "android12-5.10": {
+      "size": 1024,
+      "init": 400,
+      "exit": 960
+    },
+    "android13-5.10": {
+      "size": 1024,
+      "init": 400,
+      "exit": 936
+    },
+    "android13-5.15": {
+      "size": 960,
+      "init": 376,
+      "exit": 888
+    },
+    "android14-5.15": {
+      "size": 1024,
+      "init": 376,
+      "exit": 976
+    },
+    "android14-6.1": {
+      "size": 1088,
+      "init": 368,
+      "exit": 984
+    },
+    "android15-6.6": {
+      "size": 1536,
+      "init": 392,
+      "exit": 1464
+    },
+    "android16-6.12": {
+      "size": 1600,
+      "init": 392,
+      "exit": 1528
+    },
+    "android17-6.18": {
+      "size": 1664,
+      "init": 376,
+      "exit": 1536
+    }
+  }
+}

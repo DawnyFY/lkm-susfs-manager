@@ -179,12 +179,32 @@ root_family() {
 # 在共存时关闭，避免两边互相抵消。
 #
 # 判定只用强特征：残留的 /data/adb/ap 目录在换过管理器的设备上很常见，不能单独作为依据。
+# 本机 root 由 KernelSU / Magisk 掌管时，apd 的进程或文件都只是换管理器后的残留。
+# 实测：一加 Ace 5（KernelSU 3.3.1，root 明确是 KernelSU）被判成「APatch/KernelPatch 内核」，
+# 于是 load 直接 exit 1（rc=1），WebUI 报「应用未完成」，SUSFS 规则一条都没下发。
+other_root_manager_running() {
+    if [ "${SUSFS_TEST_HOOK:-0}" = "1" ] && [ -n "${OTHER_MANAGER_RUNNING:-}" ]; then
+        [ "$OTHER_MANAGER_RUNNING" = "1" ]
+        return
+    fi
+    command -v pidof >/dev/null 2>&1 || return 1
+    pidof ksud >/dev/null 2>&1 && return 0
+    pidof magiskd >/dev/null 2>&1 && return 0
+    return 1
+}
+
 kernelpatch_present() {
     _kp_dir=/data/adb/ap
     [ "${SUSFS_TEST_HOOK:-0}" = "1" ] && _kp_dir="${KERNELPATCH_MARKER_DIR:-/data/adb/ap}"
     if command -v pidof >/dev/null 2>&1; then
-        pidof apd >/dev/null 2>&1 && return 0
+        if pidof apd >/dev/null 2>&1; then
+            # 活着的 apd 也可能是残留守护进程：只有别的管理器不在跑时才算数。
+            other_root_manager_running && return 1
+            return 0
+        fi
     fi
+    # 文件级证据同样要先排除「别的管理器正在跑」，否则换过管理器的设备会误判。
+    other_root_manager_running && return 1
     [ -x /data/adb/apd ] && return 0
     [ -x "$_kp_dir/bin/apd" ] && return 0
     # package_config 只是数据文件；换过管理器的设备可能残留，不能单独作为依据。

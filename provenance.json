@@ -22,14 +22,14 @@
     "susfs_guard_lkm-android16-6.12.ko": "7051759ab8dd10099f83c7c4a0c9e6b98d18f81e6b49a22323b501133de0baa4",
     "susfs_guard_lkm-android17-6.18.ko": "3b5ea3ed23cb49bf7887df90e3e5f9db0fec8d6bfc23deef37bb6466214c6faa",
     "susfs_insmod": "31ba51ada59345dd7d259ffa19bf76bad602c17a29c29058fe3df3a28702d1cf",
-    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "71cb510d04240a03bd30f5386f62b8c77e231b35d1315a33aee56b09a3856c55",
-    "lib/fork/susfs_guard_lkm-android13-5.10.ko": "19f565d232192c67bcee2a124325687cfb18a00187d46e41d2ad4a6d9fa1a3d3",
-    "lib/fork/susfs_guard_lkm-android13-5.15.ko": "f7d46dcbc01df125ecd42cfa756977f60db59882515e232f1f2f2899dd069fb0",
-    "lib/fork/susfs_guard_lkm-android14-5.15.ko": "0adddbd78acf2ea9b73c64a1e9dd25f809b3723203ac77061717f3ee1f73344e",
-    "lib/fork/susfs_guard_lkm-android14-6.1.ko": "7344d93cf97f297f78865fc31500ec81601ee5ce406973d541a739bfcfbc80fa",
-    "lib/fork/susfs_guard_lkm-android15-6.6.ko": "915aaa485fb84d16752825ab717e6e44f48536ff2ca7a94b9ed9285fdc89bfc4",
-    "lib/fork/susfs_guard_lkm-android16-6.12.ko": "fc51df010a72043c5affc0574003f9ea54d5a2f26e60f692a266e4d9abdf5967",
-    "lib/fork/susfs_guard_lkm-android17-6.18.ko": "a8d7fdcb8926dc379c2a93fb948e8b74f7cbe3bf75a63440b5aefb43f296e46e",
+    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "dac17a3c95749db9b67c0e940987227169b0b5c60e71664e2753c82d3898b370",
+    "lib/fork/susfs_guard_lkm-android13-5.10.ko": "ecf59be1cdafeb5a0ebb67c2b9aa99d51adebc4945c8ae25f8854a0f0efe952c",
+    "lib/fork/susfs_guard_lkm-android13-5.15.ko": "185f8be9e11882b5dfa31c130e6d703f9eed2f45289603d10930165902a3af07",
+    "lib/fork/susfs_guard_lkm-android14-5.15.ko": "b35e0d0f0c5b224b89159bc3c44e92445f75d01bf935bb802ec57a3ad7ff04f3",
+    "lib/fork/susfs_guard_lkm-android14-6.1.ko": "80bee6d532bc5415898fd0c657f7cd897fd9e949cda49d38a2ea7334a2f57ca8",
+    "lib/fork/susfs_guard_lkm-android15-6.6.ko": "447261ca16ef3acd7500e5f5f5cdea34a6c7ca8cf56b758f5808c615ea81e660",
+    "lib/fork/susfs_guard_lkm-android16-6.12.ko": "92190c032cf06e996a380a90264969137bd7a53aae05165dc5408fec28b5165f",
+    "lib/fork/susfs_guard_lkm-android17-6.18.ko": "bc9e44fa45b7fb5a5aa09da18f8dfe7380415437cf8c467172aef4100797457c",
     "lib/pid_guard/5.10/generic_pid_guard.ko": "cd5d5351014e7f8ba63b8797851f1cc1dfcec899ce4db54630d0d4b3d88c2781",
     "lib/pid_guard/5.15/generic_pid_guard.ko": "5cc5b69b4298b9f89bb45d18b6cb8528c616198680feef997310033bff27e06e",
     "lib/pid_guard/6.1/generic_pid_guard.ko": "c36f084d4189a0d846945c38adaaf66ddc1248a2d88a78a4bac3dc8230bc2148",
@@ -103,7 +103,7 @@
         "patches/0003-kallrecon-v1-padding.patch",
         "patches/0004-experimental-bl-proc-view.patch"
       ],
-      "how_built": "tools/qemu/build_fork.sh: android12-5.10 使用与 Image 对应的 GCC13/KASAN_HW_TAGS 配置及 -std=gnu11；其余使用 Clang18。清空 __versions sh_size、strip-debug 后按原字节 QEMU 验证。 Source pre/copy/post consistency checks freeze make input; source.sha256 is generated before make.",
+      "how_built": "tools/build_fork_ddk.sh：用上游 CI 同一批按 digest 固定的 DDK 镜像（ghcr.io/ylarod/ddk-min:<kmi>-20260828@sha256:…）在镜像内构建，镜像自带该 KMI 的真实 GKI 头、Module.symvers 与 clang。不在本仓库自建树上编译。",
       "versions": true,
       "files": [
         "lib/fork/susfs_guard_lkm-android12-5.10.ko",
@@ -118,19 +118,18 @@
       "license": "GPL-2.0",
       "source_directory": "source/upstream-lkm",
       "version_crc_check": false,
-      "versions_note": "保留 __versions 节但 sh_size=0，不构成跨厂商 ABI 兼容保证",
+      "versions_note": "DDK 构建天然不产出 CRC 条目（__versions sh_size=0）；内核因此在 module_layout 上打印 no symbol version 后放行，加载成功不能反推 ABI 完全相符",
       "assets_sha256": {
-        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "71cb510d04240a03bd30f5386f62b8c77e231b35d1315a33aee56b09a3856c55",
-        "lib/fork/susfs_guard_lkm-android13-5.10.ko": "19f565d232192c67bcee2a124325687cfb18a00187d46e41d2ad4a6d9fa1a3d3",
-        "lib/fork/susfs_guard_lkm-android13-5.15.ko": "f7d46dcbc01df125ecd42cfa756977f60db59882515e232f1f2f2899dd069fb0",
-        "lib/fork/susfs_guard_lkm-android14-5.15.ko": "0adddbd78acf2ea9b73c64a1e9dd25f809b3723203ac77061717f3ee1f73344e",
-        "lib/fork/susfs_guard_lkm-android14-6.1.ko": "7344d93cf97f297f78865fc31500ec81601ee5ce406973d541a739bfcfbc80fa",
-        "lib/fork/susfs_guard_lkm-android15-6.6.ko": "915aaa485fb84d16752825ab717e6e44f48536ff2ca7a94b9ed9285fdc89bfc4",
-        "lib/fork/susfs_guard_lkm-android16-6.12.ko": "fc51df010a72043c5affc0574003f9ea54d5a2f26e60f692a266e4d9abdf5967",
-        "lib/fork/susfs_guard_lkm-android17-6.18.ko": "a8d7fdcb8926dc379c2a93fb948e8b74f7cbe3bf75a63440b5aefb43f296e46e"
+        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "dac17a3c95749db9b67c0e940987227169b0b5c60e71664e2753c82d3898b370",
+        "lib/fork/susfs_guard_lkm-android13-5.10.ko": "ecf59be1cdafeb5a0ebb67c2b9aa99d51adebc4945c8ae25f8854a0f0efe952c",
+        "lib/fork/susfs_guard_lkm-android13-5.15.ko": "185f8be9e11882b5dfa31c130e6d703f9eed2f45289603d10930165902a3af07",
+        "lib/fork/susfs_guard_lkm-android14-5.15.ko": "b35e0d0f0c5b224b89159bc3c44e92445f75d01bf935bb802ec57a3ad7ff04f3",
+        "lib/fork/susfs_guard_lkm-android14-6.1.ko": "80bee6d532bc5415898fd0c657f7cd897fd9e949cda49d38a2ea7334a2f57ca8",
+        "lib/fork/susfs_guard_lkm-android15-6.6.ko": "447261ca16ef3acd7500e5f5f5cdea34a6c7ca8cf56b758f5808c615ea81e660",
+        "lib/fork/susfs_guard_lkm-android16-6.12.ko": "92190c032cf06e996a380a90264969137bd7a53aae05165dc5408fec28b5165f",
+        "lib/fork/susfs_guard_lkm-android17-6.18.ko": "bc9e44fa45b7fb5a5aa09da18f8dfe7380415437cf8c467172aef4100797457c"
       },
-      "qemu_evidence": "docs/qemu-133-bl/matrix.json",
-      "qemu_scope": "8 local fixture kernels, static source loader, 34 strict assertions each; includes global proc BL views, not hardware attestation or production-device ABI validation",
+      "qemu_scope": "历史 QEMU 记录针对旧产物，不对应本包字节，不能用来证明当前 KO 的兼容性",
       "historical_qemu_evidence": "docs/qemu-133/matrix.json",
       "historical_snapshot": {
         "path": "docs/qemu-133/historical-snapshot.tar.gz",
@@ -149,7 +148,10 @@
         ],
         "requires": "CONFIG_KRETPROBES plus successful proc-show probe registration",
         "limitations": "Does not change real bootloader state, Android properties, or hardware attestation; probe saturation may expose original reads"
-      }
+      },
+      "cfi": "由 tools/check_cfi_sites.py 在包内字节上校验：6.1+ 需 kCFI 检查序列，5.10/5.15 需 __cfi_check",
+      "layout_check": "this_module 段大小与 init/exit 偏移由 tools/check_module_layout.py 校验；android15-6.6 已与设备导出 BTF（sha256 b7d6c936…）交叉核对",
+      "build_environment_note": "自建 GKI 头树编译的产物会通过 vermagic、struct module 大小等表面检查，但装到真机加载瞬间静默复位（console=ttynull、panic 不落盘）；同一份源码经 DDK 镜像构建后在本机实测可正常加载并启用全部 fork 参数。因此构建环境是产物的必要条件，不是可替换的细节。"
     }
   ],
   "source_offer": "See NOTICE for the written offer; upstream source tarballs are published with each GitHub release referenced above, or available on request for three years.",
