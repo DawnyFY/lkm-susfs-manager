@@ -44,7 +44,9 @@ for n in sorted(names):
 manifest = hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()
 
 problems = []
-docs = list((root / "docs").glob(f"RELEASE_NOTES_{ver.replace('.', '')}*.md")) + [root / "CHANGELOG.md"]
+# 与 sync_notes_numbers 一致：预发布版本按基础版本号找文档（1.3.4-dev → RELEASE_NOTES_134*.md）
+base = ver.split("-")[0]
+docs = list((root / "docs").glob(f"RELEASE_NOTES_{base.replace('.', '')}*.md")) + [root / "CHANGELOG.md"]
 checked = 0
 for doc in docs:
     if not doc.exists():
