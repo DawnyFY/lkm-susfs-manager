@@ -130,7 +130,8 @@ describe("PID reload feedback", () => {
   });
 
   it.each(["0", "1"])("preserves successful reload feedback for enabled=%s", async enabled => {
-    vi.mocked(api.getPidBundle).mockResolvedValue({ conf: "enabled=" + enabled, status: { pid_guard_result: enabled === "1" ? "ok" : "unloaded" } });
+    const conf = enabled === "1" ? "enabled=1\ntarget_uids=99000-99999" : "enabled=0";
+    vi.mocked(api.getPidBundle).mockResolvedValue({ conf, status: { pid_guard_result: enabled === "1" ? "ok" : "unloaded" } });
     const wrapper = render(PidTab);
     await flushPromises();
     await button(wrapper, "common.save").trigger("click");

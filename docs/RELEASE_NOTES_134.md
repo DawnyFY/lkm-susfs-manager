@@ -1,6 +1,6 @@
 # LKM SUSFS管理器 v1.3.4
 
-> 产物 37,514,730 B / `ca936cae253d7495a872887ce66a4b86096391fd3a698b283e4ac732224427e9` / manifest `74c7e35b…`（68 文件）
+> 产物 44,994,889 B / `c17d90b19d8a2395b6b20a5a37e5d4906138c9ec564bd68f8ea26e07a2bdc2a8` / manifest `d777c84b…`（69 文件）
 
 1.3.4 修五类问题：**与另一套 SUSFS LKM 共存导致的无限重启**、**「保存并应用」慢**、
 **功能不受支持被误报成规则失败**、**加载失败看不出原因**，以及**首页「加载并应用」后一直显示待应用**。
@@ -99,9 +99,24 @@ SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname �
 - 即便这三个文件都改了，检测方仍可从 `/sys/kernel/notes`、模块列表等交叉判断，
   目标是**读数一致**，不是不可检测。
 
+## 新：应用 UID 检测阻断、外部存储目录隐藏与全屏应用选择器
+
+- 新增 `priority_uid_filter`（依赖 v2.4.0-r8 `/proc/susfs_priority_uid`）：对所选应用的 UID 调用 `getpriority/setpriority/ioprio_get/ioprio_set` 返回 `-EINVAL`。
+- 新增 `hidden_apps`：通过 SUSFS `sus_path` 隐藏所选应用在 `/sdcard/Android/{data,obb,media}` 与 `/data/media/0/Android/{data,obb,media}` 下的目录（保护用户既有 `sus_path*.txt` 规则）。
+- 新增全屏 `AppPicker` 应用选择器：支持应用图标/标签/包名搜索、一键清空、显示系统应用切换（未开时仍保留已选系统应用）、已选置顶与分批渐进渲染。
+
+## 改进：PID 隐藏（`generic_pid_guard`）升级为 `sys_call_table` FP Hook
+
+- 独立版 `generic_pid_guard.ko` 从 `kretprobe __arm64_sys_getppid` 升级为 **`sys_call_table[__NR_getppid]` 函数指针替换 + O(1) 快速拒绝路径**（`uid_min/uid_max` + 128 位 `comm[0]` 位图，零运行时 `strlen` 与 `kretprobe` 跳板），兼容 64 位与 AArch32 compat 槽位，不可用时自动回退 `kretprobe`。
+- 6 套 KO（`5.10 / 5.15 / 6.1 / 6.6 / 6.12 / 6.18`）均经固定 digest DDK 镜像重建，全部未定义符号来自 `Module.symvers`，继续支持 `ksud insmod` / 系统 `insmod` 独立加载；新增 `0440` `backend` 参数（`idle` / `fp` / `kretprobe`）。
+- 15U 真机 20 万次计时实测：`getppid()/getpid()` 从 `3.54×`（`+1,300 ns`）降至 **`1.13×`（`+65~69 ns`，开销降 95%）**。
+- 修复 PID 隐藏开机自动应用缺口：`load.sh` 内核已就绪分支补调、`pid_guard.sh` 先落盘 `ok` 状态再扫 `/proc`（单次 `grep + awk` 将统计耗时压至 `<1s`）、`boot-completed.sh` / `service.sh` 独立兜底。
+
 ## 其他
 
-- 配置备份的历史快照以前只存 `config.ini` + `sus_path.txt`，现在覆盖全部 9 个配置文件，
+- 保存/应用深度提速：`strip_comment`、`is_detection_app_path`、`cfg_ensure_missing_keys`、`cfg_preserve_stats`、`set_bundle` 切段与同步改用零 fork 纯 shell 实现，同次 boot 支持安全命中快速路径，`save_apply` 直接返回实时内核开关状态免去前端二次 `status`。
+- WebUI 体验优化与修复：修复 `prop-live` 状态行错位、长路径横向溢出、配置脏态提示与底部固定保存栏、顶栏状态呼吸点与执行中进度条、`reset_defaults` / `watchdog_minutes` / `doctor` / `compat` 等老功能专项维护。
+- 配置备份的历史快照以前只存 `config.ini` + `sus_path.txt`，现在覆盖全部 10 个配置文件（含 `prop_spoof.conf`），
   一次误写把规则文件清空后仍可完整恢复。
 - QEMU 矩阵（8 个 KMI × 16 项断言）与真机 6.6 加载验证见 `docs/qemu-matrix-134/`。
 

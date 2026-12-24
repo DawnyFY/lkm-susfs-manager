@@ -135,12 +135,36 @@ select_susfs_bin_fast() {
     return 1
 }
 
+# 检查 ksu_susfs 二进制是否包含新版本命令（如 set_sdcard_root_path）；同进程缓存避免重复 --help
+_SBM_LAST_BIN=""
+_SBM_LAST_RC=""
+susfs_bin_is_modern() {
+    _sbm_b=$1
+    [ -n "$_sbm_b" ] && [ -x "$_sbm_b" ] || return 1
+    if [ "$_sbm_b" = "$_SBM_LAST_BIN" ] && [ -n "$_SBM_LAST_RC" ]; then
+        return "$_SBM_LAST_RC"
+    fi
+    _sbm_h=$("$_sbm_b" --help 2>&1 || "$_sbm_b" 2>&1 || true)
+    _SBM_LAST_BIN=$_sbm_b
+    case "$_sbm_h" in
+        *set_sdcard_root_path*) _SBM_LAST_RC=0; return 0 ;;
+    esac
+    _SBM_LAST_RC=1
+    return 1
+}
+
 select_susfs_bin() {
     _active=$(find_susfs_bin)
     _backup=$(find_susfs_backup)
     _susfs_detect
     if [ "$_SUSFS_KIND" != "none" ]; then
         if [ -n "$_active" ] && "$_active" show version >/dev/null 2>&1; then
+            if [ -n "$_backup" ] && [ "$_backup" != "$_active" ] \
+               && "$_backup" show version >/dev/null 2>&1 \
+               && ! susfs_bin_is_modern "$_active" && susfs_bin_is_modern "$_backup"; then
+                echo "$_backup"
+                return 0
+            fi
             echo "$_active"
             return 0
         fi
@@ -650,6 +674,8 @@ cfg_load() {
             proc_view) proc_view=$_v ;;
             kernel_bl_hide) kernel_bl_hide=$_v ;;
             prop_spoof) prop_spoof=$_v ;;
+            priority_uid_filter) priority_uid_filter=$_v ;;
+            hidden_apps) hidden_apps=$_v ;;
             hide_revanced) hide_revanced=$_v ;;
             hide_custom_rom) hide_custom_rom=$_v ;;
             hide_compat_matrix) hide_compat_matrix=$_v ;;
@@ -1139,6 +1165,10 @@ report_failure() {
         } > "$_rf_file" 2>/dev/null && chmod 600 "$_rf_file" 2>/dev/null && {
             printf '%s\n' "$_rf_sig" >> "$_rf_local_marker" 2>/dev/null
             echo "failure snapshot: $_rf_file" >> "$STATE/stats.log" 2>/dev/null
+            # 仅保留最近 10 份本地失败快照，避免 state/failures 无限增长
+            ls -1 "$_rf_dir"/susfs_allinone-failure-*.txt 2>/dev/null | sort \
+                | awk '{a[NR]=$0} END{for(i=1;i<=NR-10;i++) print a[i]}' \
+                | while IFS= read -r _rf_old; do rm -f "$_rf_old" 2>/dev/null; done
         }
     fi
 
@@ -1395,15 +1425,16 @@ hide_mounts_write() {
 
 hide_mounts_add() { hide_mounts_write add "$1"; }
 
-# 回读当前前缀表（节点可读），用于去重
+# 回读当前前缀表（节点可读），用于去重（兼容有无尾斜杠）
 hide_mounts_has() {
     _hmh_node=$HIDE_MOUNTS_NODE
     [ -e "$_hmh_node" ] || _hmh_node=/proc/susfs_hide_mounts
     [ -e "$_hmh_node" ] || return 1
     _hmh_pref=$(sed -n 's/^#[[:space:]]*prefixes:[[:space:]]*//p; s/^prefixes:[[:space:]]*//p' "$_hmh_node" 2>/dev/null)
     [ -n "$_hmh_pref" ] || return 1
+    _hmh_norm=$(_hm_norm "$1")
     case " $_hmh_pref " in
-        *" $1 "*) return 0 ;;
+        *" $1 "*|*" $_hmh_norm "*) return 0 ;;
     esac
     return 1
 }
@@ -1744,24 +1775,107 @@ real_kernel_release() {
 # 节点路径可覆盖，便于离线测试。
 SUSFS_PATH_NODE=${SUSFS_PATH_NODE:-/proc/susfs_path}
 
+# 规则路径规范化：内核 sus_path 表会去掉末尾斜杠；用户配置里常见的 "dir/" 必须按 "dir" 比对
+susfs_norm_path() {
+    _snp_p=$1
+    while [ "$_snp_p" != "/" ] && [ "${_snp_p%/}" != "$_snp_p" ]; do
+        _snp_p=${_snp_p%/}
+    done
+    printf '%s' "$_snp_p"
+}
+
+# 符号链接路径（如 /data/adb/ksud -> /data/adb/ksu/bin/ksud、/data/data -> /data/user/0）
+# 解析成内核规则里可能出现的规范路径；解析失败或未变化时返回 1
+susfs_path_real() {
+    _spr_in=$1
+    command -v readlink >/dev/null 2>&1 || return 1
+    _spr_out=$(readlink -f "$_spr_in" 2>/dev/null) || return 1
+    [ -n "$_spr_out" ] || return 1
+    _spr_out=$(susfs_norm_path "$_spr_out")
+    [ "$_spr_out" != "$_spr_in" ] || return 1
+    printf '%s' "$_spr_out"
+}
+
+# 在 /proc/susfs_path 中找规则行：原路径、去尾斜杠、符号链接目标路径任一命中都算已注册
+susfs_path_node_line() {
+    _snl_norm=$1
+    _snl_node=${SUSFS_PATH_NODE:-/proc/susfs_path}
+    [ -e "$_snl_node" ] || return 1
+    while [ "$_snl_norm" != "/" ] && [ "${_snl_norm%/}" != "$_snl_norm" ]; do
+        _snl_norm=${_snl_norm%/}
+    done
+    _snl_line=$(grep -m1 -F "path=$_snl_norm " "$_snl_node" 2>/dev/null)
+    [ -n "$_snl_line" ] && { printf '%s\n' "$_snl_line"; return 0; }
+    _snl_real=$(readlink -f "$_snl_norm" 2>/dev/null) || _snl_real=""
+    if [ -n "$_snl_real" ]; then
+        while [ "$_snl_real" != "/" ] && [ "${_snl_real%/}" != "$_snl_real" ]; do
+            _snl_real=${_snl_real%/}
+        done
+        if [ "$_snl_real" != "$_snl_norm" ]; then
+            _snl_line=$(grep -m1 -F "path=$_snl_real " "$_snl_node" 2>/dev/null)
+            [ -n "$_snl_line" ] && { printf '%s\n' "$_snl_line"; return 0; }
+        fi
+    fi
+    # Android 外置存储同一目录的常见别名（FUSE inode 相同，内核可能只保留一条规则）
+    _snl_alt=""
+    case "$_snl_norm" in
+        /storage/emulated/0/*) _snl_alt=/sdcard/${_snl_norm#/storage/emulated/0/} ;;
+        /sdcard/*) _snl_alt=/storage/emulated/0/${_snl_norm#/sdcard/} ;;
+        /data_mirror/data_de/null/0/*) _snl_alt=/data/user_de/0/${_snl_norm#/data_mirror/data_de/null/0/} ;;
+        /data/user_de/0/*) _snl_alt=/data_mirror/data_de/null/0/${_snl_norm#/data/user_de/0/} ;;
+        /data_mirror/data_ce/null/0/*) _snl_alt=/data/user/0/${_snl_norm#/data_mirror/data_ce/null/0/} ;;
+        /data/user/0/*) _snl_alt=/data_mirror/data_ce/null/0/${_snl_norm#/data/user/0/} ;;
+        /storage/self/primary/*)
+            _snl_rest=${_snl_norm#/storage/self/primary/}
+            for _snl_cand in "/storage/emulated/0/$_snl_rest" "/sdcard/$_snl_rest"; do
+                _snl_line=$(grep -m1 -F "path=$_snl_cand " "$_snl_node" 2>/dev/null)
+                [ -n "$_snl_line" ] && { printf '%s\n' "$_snl_line"; return 0; }
+            done
+            ;;
+    esac
+    if [ -n "$_snl_alt" ]; then
+        _snl_line=$(grep -m1 -F "path=$_snl_alt " "$_snl_node" 2>/dev/null)
+        [ -n "$_snl_line" ] && { printf '%s\n' "$_snl_line"; return 0; }
+    fi
+    return 1
+}
+
+susfs_path_node_has() {
+    _snh_p=$1
+    _snh_node=${SUSFS_PATH_NODE:-/proc/susfs_path}
+    [ -e "$_snh_node" ] || return 1
+    while [ "$_snh_p" != "/" ] && [ "${_snh_p%/}" != "$_snh_p" ]; do
+        _snh_p=${_snh_p%/}
+    done
+    grep -Fq "path=$_snh_p " "$_snh_node" 2>/dev/null && return 0
+    susfs_path_node_line "$_snh_p" >/dev/null 2>&1
+}
+
 our_paths_file() { printf '%s' "$STATE/our_paths.txt"; }
 
 # 删除单条规则；返回非 0 表示节点不支持或该条不存在
 susfs_path_del() {
     _sp_p=$1
+    while [ "$_sp_p" != "/" ] && [ "${_sp_p%/}" != "$_sp_p" ]; do
+        _sp_p=${_sp_p%/}
+    done
     [ -n "$_sp_p" ] || return 1
     [ -e "$SUSFS_PATH_NODE" ] || return 1
     echo "del $_sp_p" >> "$SUSFS_PATH_NODE" 2>/dev/null
-    # 内核可能对不存在的规则静默成功：回读确认这一行确实消失
-    ! grep -F -q "path=$_sp_p " "$SUSFS_PATH_NODE" 2>/dev/null
+    grep -F -q "path=$_sp_p " "$SUSFS_PATH_NODE" 2>/dev/null || return 0
+    # 旧 LKM 的 /proc/susfs_path 可能没有节点 del 命令：再试 ksu_susfs CLI
+    if [ -n "${BIN:-}" ] && [ -x "${BIN:-}" ] && "$BIN" del_sus_path "$_sp_p" >/dev/null 2>&1; then
+        grep -F -q "path=$_sp_p " "$SUSFS_PATH_NODE" 2>/dev/null || return 0
+    fi
+    return 1
 }
 
 # 记录本模块成功写入的路径（去重）
 record_our_path() {
     _rp_p=$1
     [ -n "$_rp_p" ] || return 0
-    _rp_f=$(our_paths_file)
-    mkdir -p "$STATE" 2>/dev/null
+    _rp_f="$STATE/our_paths.txt"
+    [ -d "$STATE" ] || mkdir -p "$STATE" 2>/dev/null
     grep -Fqx -- "$_rp_p" "$_rp_f" 2>/dev/null || printf '%s\n' "$_rp_p" >> "$_rp_f"
 }
 
@@ -1814,7 +1928,7 @@ conf_get() {
     _cg_file=${2:-${CONF:-}}
     [ -n "$_cg_key" ] || return 1
     [ -n "$_cg_file" ] && [ -r "$_cg_file" ] || return 1
-    grep -m1 "^$_cg_key=" "$_cg_file" 2>/dev/null | cut -d= -f2-
+    grep -m1 "^$_cg_key=" "$_cg_file" 2>/dev/null | cut -d= -f2- | tr -d '\r'
 }
 
 # 规则文件行清洗（apply.sh 与 ctl.sh doctor 共用；原定义在 apply.sh）
@@ -1823,12 +1937,14 @@ clean_entry() {
 }
 
 strip_comment() {
-    _sk_v=$(printf '%s' "$1" | tr -d '\r')
-    _sk_v=$(printf '%s' "$_sk_v" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    # 纯内建零 fork 清洗：绝大多数行不含行内注释，省去每行 4 次 tr/sed 子进程开销
+    _sk_v=${1%"$_CFG_CR"}
+    _sk_v=${_sk_v#"${_sk_v%%[![:space:]]*}"}
     case "$_sk_v" in
-        '#'*) _sk_v="" ;;
-        *) _sk_v=$(printf '%s' "$_sk_v" | sed 's/[[:space:]]#.*$//'); _sk_v=$(printf '%s' "$_sk_v" | sed 's/[[:space:]]*$//') ;;
+        ''|'#'*) printf ''; return 0 ;;
+        *[[:space:]]'#'*) _sk_v=$(printf '%s' "$_sk_v" | sed 's/[[:space:]][[:space:]]*#.*$//') ;;
     esac
+    _sk_v=${_sk_v%"${_sk_v##*[![:space:]]}"}
     printf '%s' "$_sk_v"
 }
 
@@ -1867,20 +1983,23 @@ kernel_release_spoofed() {
 backup_config() {
     [ -d "$CONFIG" ] || return 0
     mkdir -p "$STATE/config_backup" 2>/dev/null || return 0
-    for _f in config.ini pid_guard.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt; do
-        [ -f "$CONFIG/$_f" ] && cp -f "$CONFIG/$_f" "$STATE/config_backup/$_f" 2>/dev/null
+    set --
+    for _f in config.ini pid_guard.conf prop_spoof.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt; do
+        [ -f "$CONFIG/$_f" ] && set -- "$@" "$CONFIG/$_f"
     done
+    [ "$#" -gt 0 ] && cp -f "$@" "$STATE/config_backup/" 2>/dev/null
     # 带时间戳的历史副本，保留最近 3 份（防止当前配置被默认值覆盖后备份也跟着丢）
     _stamp=$(date '+%Y%m%d-%H%M%S' 2>/dev/null)
     if [ -n "$_stamp" ] && [ -d "$STATE/config_backup" ]; then
         mkdir -p "$STATE/config_backup/history/$_stamp" 2>/dev/null
         # 历史快照必须覆盖全部配置文件：曾经只拷 config.ini + sus_path.txt，
         # 结果一次误写把另外 6 个规则文件清空后，历史里根本没有它们可恢复。
-        for _f in config.ini pid_guard.conf sus_path.txt sus_path_loop.txt \
+        set --
+        for _f in config.ini pid_guard.conf prop_spoof.conf sus_path.txt sus_path_loop.txt \
                   sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt; do
-            [ -f "$STATE/config_backup/$_f" ] && \
-                cp -f "$STATE/config_backup/$_f" "$STATE/config_backup/history/$_stamp/$_f" 2>/dev/null
+            [ -f "$STATE/config_backup/$_f" ] && set -- "$@" "$STATE/config_backup/$_f"
         done
+        [ "$#" -gt 0 ] && cp -f "$@" "$STATE/config_backup/history/$_stamp/" 2>/dev/null
         ls -1dt "$STATE/config_backup/history"/* 2>/dev/null | tail -n +4 | while read -r _old; do
             rm -rf "$_old" 2>/dev/null
         done
@@ -1893,7 +2012,7 @@ restore_config_if_missing() {
     mkdir -p "$CONFIG" 2>/dev/null || return 0
     # 只补缺失的文件：已有的规则文件可能是更新的，不能被旧备份覆盖
     _restored=0
-    for _f in config.ini config.ini.default pid_guard.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt; do
+    for _f in config.ini config.ini.default pid_guard.conf prop_spoof.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt; do
         [ -f "$CONFIG/$_f" ] && continue
         [ -f "$STATE/config_backup/$_f" ] || continue
         cp -f "$STATE/config_backup/$_f" "$CONFIG/$_f" 2>/dev/null && _restored=$((_restored + 1))
@@ -1992,9 +2111,11 @@ cap_ok() {
 # ---- 诊断：ksu_susfs 通信失败排查 ----
 # 输出两个二进制对同一内核的响应，便于判断是二进制 ABI 不匹配还是 LKM 问题。
 diag_tooling() {
-    echo "osrelease=$(cat /proc/sys/kernel/osrelease 2>/dev/null)"
+    _dt_rel=$(real_kernel_release 2>/dev/null)
+    [ -n "$_dt_rel" ] || _dt_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+    echo "osrelease=$_dt_rel"
     . "$MODDIR/kmi.sh" 2>/dev/null
-    echo "kmi=$(select_kmi "$(cat /proc/sys/kernel/osrelease 2>/dev/null)" "$MODDIR" 2>/dev/null)"
+    echo "kmi=$(select_kmi "$_dt_rel" "$MODDIR" 2>/dev/null)"
     echo "susfs_kernel=$(susfs_kernel_kind)"
     if lkm_present; then echo "lkm_marker=1"; else echo "lkm_marker=0"; fi
     echo "proc_nodes=$(ls /proc/susfs_* 2>/dev/null | tr '\n' ' ')"
@@ -2047,14 +2168,27 @@ ensure_skip_hide_file() {
 }
 
 # 需要跳过隐藏的包名从 config/skip_hide.txt 读取（每行一个子串，支持 # 注释）
+# 零 fork 内建解析：每条 sus_path 都会调用一次，原来每行 4 次 sed/tr 导致 23 条规则多出 ~460 次 fork
 is_detection_app_path() {
     _dia_p=$1
     [ -n "$_dia_p" ] || return 1
     _dia_f="$CONFIG/skip_hide.txt"
     [ -f "$_dia_f" ] || return 1
+    case "$_dia_p" in
+        *[A-Z]*) _dia_p=$(printf '%s' "$_dia_p" | tr 'A-Z' 'a-z') ;;
+    esac
     while IFS= read -r _dia_pat || [ -n "$_dia_pat" ]; do
-        _dia_pat=$(strip_comment "$_dia_pat")
+        _dia_pat=${_dia_pat%"$_CFG_CR"}
+        _dia_pat=${_dia_pat#"${_dia_pat%%[![:space:]]*}"}
+        case "$_dia_pat" in
+            ''|'#'*) continue ;;
+            *[[:space:]]'#'*) _dia_pat=$(printf '%s' "$_dia_pat" | sed 's/[[:space:]][[:space:]]*#.*$//') ;;
+        esac
+        _dia_pat=${_dia_pat%"${_dia_pat##*[![:space:]]}"}
         [ -n "$_dia_pat" ] || continue
+        case "$_dia_pat" in
+            *[A-Z]*) _dia_pat=$(printf '%s' "$_dia_pat" | tr 'A-Z' 'a-z') ;;
+        esac
         case "$_dia_p" in *"$_dia_pat"*) return 0 ;; esac
     done < "$_dia_f"
     return 1
@@ -2074,7 +2208,7 @@ compat_check() {
         _id=$(basename "$_m")
         [ "$_id" = "susfs_allinone" ] && continue
         case "$_id" in
-            *[_Hh][Aa][Mm][Aa]*|*hma*|*YH*|*yhyc*|*hide*|*Hide*|*shamiko*|*Shamiko*|*lsposed*|*LSPosed*)
+            *[_Hh][Aa][Mm][Aa]*|*hma*|*YH*|*yhyc*|*hide*|*Hide*|*shamiko*|*Shamiko*|*lsposed*|*LSPosed*|*neozygisk*|*NeoZygisk*)
                 _found=$((_found + 1))
                 echo "  发现: $_id"
                 ;;
@@ -2090,6 +2224,9 @@ compat_check() {
 
     echo
     echo "--- 建议 ---"
+    if [ -d /data/adb/neozygisk ] && grep -Eq '^[[:space:]]*/data/adb/*[[:space:]]*(#.*)?$' "$CONFIG/sus_path.txt" 2>/dev/null; then
+        echo "  · 检测到 NeoZygisk 且 sus_path 隐藏了 /data/adb：zygote 重启时可能因 dlopen libzygisk.so ENOENT 循环崩溃，建议移除 /data/adb 或改用 Zygisk Next"
+    fi
     [ "${replace_rules:-0}" = "2" ] && echo "  · replace_rules=2：会清空其他模块写入的 sus_path，除非确有需要建议改 0"
     [ "${auto_try_umount:-0}" = "1" ] && [ "$_found" -gt 0 ] && echo "  · 存在其他隐藏模块时，auto_try_umount 建议关掉再排查"
     echo "  · 出现异常时的最快排查：replace_rules=0、auto_try_umount=0"
@@ -2303,21 +2440,31 @@ susfs_node_ready() {
 
 # 添加 sus_path：先走 ksu_susfs 命令，失败再直接写节点并回读校验
 susfs_path_add() {
-    _sap_p=$1
-    [ -n "$_sap_p" ] || return 1
+    _sap_in=$1
+    [ -n "$_sap_in" ] || return 1
+    _sap_p=$_sap_in
+    while [ "$_sap_p" != "/" ] && [ "${_sap_p%/}" != "$_sap_p" ]; do
+        _sap_p=${_sap_p%/}
+    done
+    _sap_node=${SUSFS_PATH_NODE:-/proc/susfs_path}
     if [ -n "${BIN:-}" ] && [ -x "${BIN:-}" ] && "$BIN" add_sus_path "$_sap_p" >/dev/null 2>&1; then
-        _sap_vnode=${SUSFS_PATH_NODE:-/proc/susfs_path}
-        if [ -e "$_sap_vnode" ]; then
-            grep -F -q "path=$_sap_p " "$_sap_vnode" 2>/dev/null && return 0
+        if [ -e "$_sap_node" ]; then
+            # 快速精确命中：绝大多数规则直接匹配 path=$_sap_p，省去符号链接/别名回退开销
+            grep -Fq "path=$_sap_p " "$_sap_node" 2>/dev/null && return 0
+            susfs_path_node_has "$_sap_p" && return 0
+            [ "$_sap_in" != "$_sap_p" ] && susfs_path_node_has "$_sap_in" && return 0
         else
             return 0
         fi
     fi
-    _sap_node=${SUSFS_PATH_NODE:-/proc/susfs_path}
     [ -e "$_sap_node" ] || return 1
-    printf 'add %s\n' "$_sap_p" >> "$_sap_node" 2>/dev/null || return 1
+    if ! printf 'add %s\n' "$_sap_p" >> "$_sap_node" 2>/dev/null; then
+        # 内核拒绝重复 inode/别名时写节点会失败；已有同路径/符号链接/存储别名规则即视为生效
+        susfs_path_node_has "$_sap_p" && return 0
+        return 1
+    fi
     # 真内核会渲染成 path=<p> ...；离线夹具里写入行原样保留，两种都算成功
-    grep -F -q "path=$_sap_p " "$_sap_node" 2>/dev/null || grep -Fxq "add $_sap_p" "$_sap_node" 2>/dev/null
+    grep -Fq "path=$_sap_p " "$_sap_node" 2>/dev/null || susfs_path_node_has "$_sap_p" 2>/dev/null || grep -Fxq "add $_sap_p" "$_sap_node" 2>/dev/null
 }
 
 # AVC 伪装：节点通道（CLI 与 LKM 参数都不可用时的最后一条路）
@@ -2441,7 +2588,7 @@ doctor_scan() {
     if [ -f "$_ds_f" ]; then
         _ds_seen=""
         while IFS= read -r _ds_l || [ -n "$_ds_l" ]; do
-            _ds_p=$(clean_entry "$_ds_l")
+            _ds_p=$(susfs_norm_path "$(clean_entry "$_ds_l")")
             [ -n "$_ds_p" ] || continue
             case "$_ds_p" in
                 /*) ;;
@@ -2451,6 +2598,10 @@ doctor_scan() {
                 *",$_ds_p,"*) _ds_note "WARN" "sus_path 重复条目: $_ds_p"; _ds_bad=$((_ds_bad + 1)); continue ;;
             esac
             _ds_seen="$_ds_seen,$_ds_p"
+            if [ "$_ds_p" = "/data/adb" ] && [ -d /data/adb/neozygisk ]; then
+                _ds_note "WARN" "检测到 NeoZygisk 且隐藏了 /data/adb（zygote 重启时可能触发 libzygisk.so ENOENT 循环崩溃）"
+                _ds_bad=$((_ds_bad + 1))
+            fi
             if [ ! -e "$_ds_p" ]; then
                 _ds_note "MISS" "sus_path 路径不存在: $_ds_p（临时路径请用 sus_path_loop.txt）"
                 _ds_bad=$((_ds_bad + 1))
@@ -2475,7 +2626,7 @@ doctor_scan() {
         while IFS= read -r _ds_m || [ -n "$_ds_m" ]; do
             _ds_m=$(clean_entry "$_ds_m")
             [ -n "$_ds_m" ] || continue
-            if [ ! -e "/sys/module/$_ds_m" ]; then
+            if [ ! -e "/sys/module/$_ds_m" ] && ! hide_list_has "$_ds_m"; then
                 _ds_note "NOTE" "hide_modules 里的模块当前不存在（重启后可能才有）: $_ds_m"
             fi
         done < "$_ds_fm"
@@ -2545,7 +2696,8 @@ harden_susfs_nodes() {
     _hs_fail=0
     for _hs_f in /proc/susfs_path /proc/susfs_hide_modules /proc/susfs_hide_mounts \
                  /proc/susfs_kstat /proc/susfs_map /proc/susfs_opath \
-                 /proc/susfs_open_redirect /proc/susfs_avc_spoof /proc/susfs_enable_log; do
+                 /proc/susfs_open_redirect /proc/susfs_avc_spoof /proc/susfs_enable_log \
+                 /proc/susfs_priority_uid; do
         [ -e "$_hs_f" ] || continue
         _hs_m=$(stat -c %a "$_hs_f" 2>/dev/null)
         [ "$_hs_m" = "600" ] && continue
@@ -2587,7 +2739,7 @@ migrate_avc_spoof_132() {
 }
 
 # ---- SUSFS 内核日志开关 ----
-# 上游 ver2.3.0 的新 .ko 比旧版多打很多日志（真机实测 dmesg 里 936 行带 susfs_guard_lkm，
+# 上游 v2.4.0-r8 的 .ko 比旧版多打很多日志（真机实测 dmesg 里 936 行带 susfs_guard_lkm，
 # 含 lsm_hook 偏移、list head 地址等）。这些行本身是检测面，默认关掉。
 susfs_log_apply() {
     _sl_v=${1:-0}
@@ -2610,6 +2762,20 @@ cfg_ensure_missing_keys() {
     _ck_cfg="$CONFIG/config.ini"
     [ -f "$_ck_def" ] || return 0
     [ -f "$_ck_cfg" ] || return 0
+    # 一次读入已有键，避免 33 次 grep fork（省 ~700ms/次 apply）
+    _ck_have=" "
+    while IFS= read -r _ck_l || [ -n "$_ck_l" ]; do
+        _ck_l=${_ck_l%"$_CFG_CR"}
+        _ck_l=${_ck_l#"${_ck_l%%[![:space:]]*}"}
+        case "$_ck_l" in
+            ''|'#'*) continue ;;
+            *=*)
+                _ck_k=${_ck_l%%=*}
+                _ck_k=${_ck_k%"${_ck_k##*[![:space:]]}"}
+                [ -n "$_ck_k" ] && _ck_have="$_ck_have$_ck_k "
+                ;;
+        esac
+    done < "$_ck_cfg"
     _ck_added=0
     while IFS= read -r _ck_l || [ -n "$_ck_l" ]; do
         case "$_ck_l" in
@@ -2618,12 +2784,13 @@ cfg_ensure_missing_keys() {
             *) continue ;;
         esac
         _ck_k=${_ck_l%%=*}
-        grep -q "^$_ck_k=" "$_ck_cfg" 2>/dev/null && continue
+        case "$_ck_have" in *" $_ck_k "*) continue ;; esac
         if [ -s "$_ck_cfg" ] && [ -n "$(tail -c 1 "$_ck_cfg")" ]; then
             printf '\n' >> "$_ck_cfg" || return 1
         fi
         if printf '%s\n' "$_ck_l" >> "$_ck_cfg" 2>/dev/null; then
             _ck_added=$((_ck_added + 1))
+            _ck_have="$_ck_have$_ck_k "
         fi
     done < "$_ck_def"
     [ "$_ck_added" -gt 0 ] && echo "[i] 配置补齐 $_ck_added 个新键（只追加缺失项，已有值不动）"
@@ -2654,13 +2821,13 @@ dmesg_crash_capture() {
 # 语义等于 CMD_SUSFS_ADD_SUS_PATH_LOOP（路径不存在时注册 pending，后台重试）。
 # 这样在 ksu_susfs 不可用的设备上也能下发 loop 规则，不再退化成普通 sus_path。
 susfs_path_loop_node_add() {
-    _sln_p=${1:-}
+    _sln_p=$(susfs_norm_path "${1:-}")
     [ -n "$_sln_p" ] || return 1
     _sln_node=${SUSFS_PATH_NODE:-/proc/susfs_path}
     [ -e "$_sln_node" ] || return 1
     printf 'add_loop %s\n' "$_sln_p" >> "$_sln_node" 2>/dev/null || return 1
     # 回读确认：内核渲染成 path=<p> ...（pending 条目也会出现在列表里）
-    grep -F -q "path=$_sln_p " "$_sln_node" 2>/dev/null
+    susfs_path_node_has "$_sln_p"
 }
 
 # ---- 1.3.3：加载自愈守卫 ----
@@ -2688,7 +2855,7 @@ load_guard_ok() {
 }
 
 # ---- 1.3.3：fork LKM 自选开关 ----
-# 发行包同时带官方 ver2.3.0 与 fork 版（含 /proc/susfs_path add_loop）：
+# 发行包同时带官方 v2.4.0-r8 与 fork 版（基于 v2.4.0-r8）（含 /proc/susfs_path add_loop）：
 #   lib/susfs_guard_lkm-<kmi>.ko        官方，默认使用
 #   lib/fork/susfs_guard_lkm-<kmi>.ko   fork，use_fork_lkm=1 时优先
 # fork 版加载失败会自动回退官方版，并把原因写进 load.log。
@@ -2735,6 +2902,15 @@ cfg_purge_reserved() (
 cfg_preserve_stats() {
     _ps_value=$(cfg_get anonymous_stats 1)
     case "$_ps_value" in 0|1) ;; *) _ps_value=1 ;; esac
+    # 值未变且只有一条精确定义时原地保留，避免 awk 重排改变 config.ini 摘要
+    _ps_cnt=0; _ps_exact=0
+    while IFS= read -r _ps_l || [ -n "$_ps_l" ]; do
+        case "$_ps_l" in
+            "anonymous_stats=$_ps_value") _ps_cnt=$((_ps_cnt + 1)); _ps_exact=1 ;;
+            *anonymous_stats*=*) _ps_cnt=$((_ps_cnt + 1)) ;;
+        esac
+    done < "$1" 2>/dev/null
+    [ "$_ps_cnt" = "1" ] && [ "$_ps_exact" = "1" ] && return 0
     cfg_stage_key "$1" anonymous_stats "$_ps_value"
 }
 
@@ -2746,6 +2922,90 @@ cfg_stage_key() {
         { print }
         END { print key "=" value }
     ' "$1" > "$1.key.$$" && mv -f "$1.key.$$" "$1"
+}
+
+# ---- 应用 UID 检测阻断（SUSFS priority_uid_filter）----
+# 官方 v2.4.0-r8 与 fork v2.4.0-r8 LKM 都提供 /proc/susfs_priority_uid。
+# 输入 priority_uid_filter：逗号/空白分隔的包名（空 = 清除内核过滤名单）。
+# 返回：0 已处理 / 2 当前 LKM 不支持（不计失败）/ 其它 失败
+apply_priority_uid_filter() {
+    _pu_raw=${priority_uid_filter:-}
+    _pu_node=${PRIORITY_UID_NODE:-/proc/susfs_priority_uid}
+    if [ ! -e "$_pu_node" ]; then
+        [ -z "$_pu_raw" ] && return 0
+        echo "[i] priority_uid_filter 需要 SUSFS LKM v2.4.0-r8（当前无 $_pu_node），已跳过——不算失败"
+        return 2
+    fi
+    _pu_list=""; _pu_bad=""
+    _pu_oldifs=$IFS
+    set -f
+    IFS=','
+    for _pu_tok in $_pu_raw; do
+        IFS=$_pu_oldifs
+        _pu_tok=$(printf '%s' "$_pu_tok" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        [ -n "$_pu_tok" ] || { IFS=','; continue; }
+        case "$_pu_tok" in
+            *[!A-Za-z0-9_.-]*|.*|*..*|*.) _pu_bad=$_pu_tok; break ;;
+        esac
+        if [ "${#_pu_tok}" -gt 255 ]; then _pu_bad=$_pu_tok; break; fi
+        case ",$_pu_list," in
+            *",$_pu_tok,"*) IFS=','; continue ;;
+        esac
+        if [ -n "$_pu_list" ]; then _pu_list="$_pu_list,$_pu_tok"; else _pu_list="$_pu_tok"; fi
+        IFS=','
+    done
+    set +f
+    IFS=$_pu_oldifs
+    if [ -n "$_pu_bad" ]; then
+        echo "[!] priority_uid_filter 含非法包名: $_pu_bad"
+        return 1
+    fi
+    _pu_bytes=$(printf '%s' "$_pu_list" | wc -c | tr -d ' ')
+    if [ -z "$_pu_list" ]; then
+        if ! printf 'clear\n' >> "$_pu_node" 2>/dev/null; then
+            echo "[!] priority_uid_filter clear 写入失败"
+            return 1
+        fi
+    elif [ "${_pu_bytes:-0}" -le 480 ]; then
+        if ! printf 'cover-set %s\n' "$_pu_list" >> "$_pu_node" 2>/dev/null; then
+            echo "[!] priority_uid_filter cover-set 写入失败（内核拒绝，packages.list 可能不可读）"
+            return 1
+        fi
+    else
+        # 节点单次写缓冲 512 字节：长名单改为 clear + 逐条 add
+        if ! printf 'clear\n' >> "$_pu_node" 2>/dev/null; then
+            echo "[!] priority_uid_filter clear 写入失败"
+            return 1
+        fi
+        _pu_oldifs=$IFS; IFS=','
+        for _pu_tok in $_pu_list; do
+            if ! printf 'add %s\n' "$_pu_tok" >> "$_pu_node" 2>/dev/null; then
+                IFS=$_pu_oldifs
+                echo "[!] priority_uid_filter add $_pu_tok 失败"
+                return 1
+            fi
+        done
+        IFS=$_pu_oldifs
+    fi
+    _pu_out=$(cat "$_pu_node" 2>/dev/null)
+    _pu_apps=$(printf '%s\n' "$_pu_out" | sed -n 's/^apps: //p' | head -n 1)
+    _pu_filtered=$(printf '%s\n' "$_pu_out" | sed -n 's/^filtered: \([0-9][0-9]*\).*/\1/p' | head -n 1)
+    if [ -z "$_pu_list" ]; then
+        if [ "$_pu_apps" != "(none)" ]; then
+            echo "[!] priority_uid_filter clear 回读不一致（apps=$_pu_apps）"
+            return 1
+        fi
+        echo "[i] priority_uid_filter 已清空（内核过滤名单为空）"
+    else
+        if [ "$_pu_apps" != "$_pu_list" ]; then
+            echo "[!] priority_uid_filter 回读不一致（got=$_pu_apps）"
+            return 1
+        fi
+        _pu_n=$(printf '%s' "$_pu_list" | tr ',' '\n' | grep -c .)
+        echo "[i] priority_uid_filter 已应用: ${_pu_filtered:-?} 个 UID 被过滤（${_pu_n} 个包）"
+        [ "${_pu_filtered:-0}" = "0" ] && echo "[i] 名单已写入，但暂未解析到 UID（应用未安装或 packages.list 未更新；包变化后内核会自动重建）"
+    fi
+    return 0
 }
 
 # Experimental fork-only proc view; independent of force_bl_unlocked and Android properties.
@@ -2895,5 +3155,35 @@ apply_prop_spoof() {
     else
         echo "[i] prop_spoof=0"
     fi
+    return 0
+}
+
+# LKM 掉线看护：KernelSU / APatch（boot-completed.sh）与 Magisk（service.sh）共用。
+# 带 state/watchdog.pid 防重复拉起，关闭标准流避免阻塞管理器脚本管道。
+start_lkm_watchdog() {
+    _wd_min=${1:-0}
+    case "$_wd_min" in ''|*[!0-9]*) _wd_min=0 ;; esac
+    [ "$_wd_min" -gt 0 ] 2>/dev/null || return 0
+    _wd_pidf="$STATE/watchdog.pid"
+    if [ -f "$_wd_pidf" ]; then
+        _wd_old=$(cat "$_wd_pidf" 2>/dev/null)
+        case "$_wd_old" in
+            ''|*[!0-9]*) ;;
+            *) kill -0 "$_wd_old" 2>/dev/null && return 0 ;;
+        esac
+    fi
+    mkdir -p "$STATE" 2>/dev/null
+    (
+        _wd_n=0
+        while :; do
+            sleep $((_wd_min * 60)) 2>/dev/null || exit 0
+            _wd_n=$((_wd_n + 1))
+            if [ ! -d /sys/module/susfs_guard_lkm ] && [ ! -e /proc/susfs_path ]; then
+                echo "[!] $(now_stamp) LKM 不在（第 $_wd_n 次检查），尝试重载" >> "$MODDIR/apply.log" 2>/dev/null
+                AUTOLOAD=1 sh "$MODDIR/apply.sh" >> "$MODDIR/apply.log" 2>&1 || true
+            fi
+        done
+    ) </dev/null >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "$_wd_pidf" 2>/dev/null
     return 0
 }

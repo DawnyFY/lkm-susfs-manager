@@ -41,11 +41,9 @@ loaded() { [ -d "$SYS_MOD/$MODNAME" ]; }
 # 用 size-mtime 做指纹：比 cksum|awk 少一次 fork，pid_guard 在开机关键路径上
 conf_hash() { cksum "$CONF" 2>/dev/null | awk '{print $1 "-" $2}'; }
 
-# 规则命中多少个进程（只读 /proc，纯观测；用于让 status 有可核对的事实，
-# 而不是只报 ok —— audit-legacy2 MAJ-5）
 # 规则命中多少个进程（只读 /proc，纯观测）：让 status 有可核对的事实。
-# 优化点：uid 用 stat 取（原来读整个 status 文本）、结果缓存 30 秒、
-# 只在 enabled=1 且 LKM 已加载时统计 —— 否则每次 apply 都要全扫一遍 /proc。
+# 优化点：单次 grep + awk 扫 /proc/[0-9]*/status（零逐进程 fork，实测千余进程 ~0.5s，
+# 以前逐进程 cat+stat 超过 20s 会被外层 timeout 截断），结果缓存 30 秒。
 count_matched() {
     _cm_cache="$STATE/pid_guard.matched"
     if [ -s "$_cm_cache" ]; then
@@ -61,48 +59,62 @@ count_matched() {
                 ;;
         esac
     fi
+    _cm_proc=${PG_PROC:-/proc}
     _cm_n=0
-    [ -d /proc ] || { echo 0; return 0; }
-    for _cm_p in /proc/[0-9]*; do
-        _cm_comm=$(cat "$_cm_p/comm" 2>/dev/null)
-        [ -n "$_cm_comm" ] || continue
-        case ",$EXCLUDES," in
-            *",$_cm_comm,"*) continue ;;
-        esac
-        _cm_hit=0
-        _cm_r=$COMMS
-        while [ "$_cm_hit" = "0" ] && [ -n "$_cm_r" ]; do
-            case "$_cm_r" in
-                *,*) _cm_t=${_cm_r%%,*}; _cm_r=${_cm_r#*,} ;;
-                *) _cm_t=$_cm_r; _cm_r="" ;;
-            esac
-            case "$_cm_t" in
-                *'*') _cm_pre=${_cm_t%'*'}; case "$_cm_comm" in "$_cm_pre"*) _cm_hit=1 ;; esac ;;
-                *) [ "$_cm_comm" = "$_cm_t" ] && _cm_hit=1 ;;
-            esac
-        done
-        if [ "$_cm_hit" = "0" ] && [ -n "$UIDS" ]; then
-            _cm_uid=$(stat -c %u "$_cm_p" 2>/dev/null)
-            case "$_cm_uid" in ''|*[!0-9]*) _cm_uid="" ;; esac
-            if [ -n "$_cm_uid" ]; then
-                _cm_r=$UIDS
-                while [ -n "$_cm_r" ]; do
-                    case "$_cm_r" in
-                        *,*) _cm_t=${_cm_r%%,*}; _cm_r=${_cm_r#*,} ;;
-                        *) _cm_t=$_cm_r; _cm_r="" ;;
-                    esac
-                    case "$_cm_t" in
-                        *-*) _cm_lo=${_cm_t%%-*}; _cm_hi=${_cm_t##*-}
-                             [ "$_cm_uid" -ge "$_cm_lo" ] 2>/dev/null && [ "$_cm_uid" -le "$_cm_hi" ] 2>/dev/null && _cm_hit=1 ;;
-                        '') ;;
-                        *) [ "$_cm_uid" = "$_cm_t" ] && _cm_hit=1 ;;
-                    esac
-                    [ "$_cm_hit" = "1" ] && break
-                done
-            fi
-        fi
-        [ "$_cm_hit" = "1" ] && _cm_n=$((_cm_n + 1))
-    done
+    if [ -d "$_cm_proc" ]; then
+        _cm_n=$(grep -h -E '^(Name|Uid):' "$_cm_proc"/[0-9]*/status 2>/dev/null \
+            | awk -v uids="$UIDS" -v comms="$COMMS" -v excs="$EXCLUDES" '
+                BEGIN {
+                    ne = split(excs, ea, ",")
+                    for (i = 1; i <= ne; i++) if (ea[i] != "") ex[ea[i]] = 1
+                    nc = split(comms, ca, ",")
+                    nu = split(uids, ua, ",")
+                    for (i = 1; i <= nu; i++) {
+                        if (ua[i] == "") continue
+                        if (index(ua[i], "-")) {
+                            split(ua[i], r, "-")
+                            ulo[i] = r[1] + 0; uhi[i] = r[2] + 0
+                        } else {
+                            ulo[i] = ua[i] + 0; uhi[i] = ua[i] + 0
+                        }
+                    }
+                    cnt = 0; comm = ""
+                }
+                /^Name:\t/ {
+                    comm = substr($0, 7)
+                    next
+                }
+                /^Name:/ {
+                    comm = $0
+                    sub(/^Name:[ \t]*/, "", comm)
+                    next
+                }
+                /^Uid:/ {
+                    uid = $2 + 0
+                    if (comm == "" || (comm in ex)) { comm = ""; next }
+                    hit = 0
+                    for (i = 1; i <= nc; i++) {
+                        p = ca[i]; if (p == "") continue
+                        l = length(p)
+                        if (substr(p, l, 1) == "*") {
+                            if (l > 1 && substr(comm, 1, l - 1) == substr(p, 1, l - 1)) { hit = 1; break }
+                        } else if (comm == p) {
+                            hit = 1; break
+                        }
+                    }
+                    if (!hit) {
+                        for (i = 1; i <= nu; i++) {
+                            if (ua[i] == "") continue
+                            if (uid >= ulo[i] && uid <= uhi[i]) { hit = 1; break }
+                        }
+                    }
+                    if (hit) cnt++
+                    comm = ""
+                }
+                END { print cnt + 0 }
+            ' 2>/dev/null)
+        case "$_cm_n" in ''|*[!0-9]*) _cm_n=0 ;; esac
+    fi
     printf '%s %s\n' "$_cm_n" "$(date +%s 2>/dev/null)" > "$_cm_cache" 2>/dev/null
     echo "$_cm_n"
 }
@@ -113,6 +125,7 @@ write_status() {
         echo "short=${3:-}"
         echo "rc=${4:-0}"
         [ -n "${5:-}" ] && echo "matched=${5}"
+        [ -n "${6:-}" ] && echo "backend=${6}"
         echo "ts=$(now_stamp)"
     } > "$STATE/pid_guard.status" 2>/dev/null
 }
@@ -154,6 +167,14 @@ unload() {
         write_status unloaded
         return 0
     fi
+    if [ -z "${PG_KSUD:-}" ] && [ -x /data/adb/ksud ] && /data/adb/ksud rmmod "$MODNAME" >/dev/null 2>&1; then
+        log "[-] pid_guard 已卸载（/data/adb/ksud rmmod）"
+        rm -f "$STATE/pid_guard.matched" 2>/dev/null
+        rm -f "$STATE/pid_guard.conf_hash" 2>/dev/null
+        unhide_self
+        write_status unloaded
+        return 0
+    fi
     log "[!] pid_guard 卸载失败（enabled=0 但模块仍驻留，重启后不再加载）"
     write_status unload_failed "" "" 1
     return 1
@@ -165,7 +186,7 @@ unload() {
 # conf_get 已上移到 common.sh；本脚本刻意不 source common.sh（保持独立可测），
 # 所以这里留一个本地实现兜底，只有在独立运行时才生效。
 command -v conf_get >/dev/null 2>&1 || conf_get() {
-    grep -m1 "^$1=" "$CONF" 2>/dev/null | cut -d= -f2-
+    grep -m1 "^$1=" "$CONF" 2>/dev/null | cut -d= -f2- | tr -d '\r'
 }
 
 PG_BAD=""
@@ -227,6 +248,12 @@ COMMS=$(conf_get target_comms)
 EXCLUDES=$(conf_get exclude_comms)
 case "$ENABLED" in 1) ;; *) ENABLED=0 ;; esac
 
+# 关闭态不要求目标非空：出厂默认就是 enabled=0 + 空目标，不能每次都报配置被拒绝
+if [ "$ENABLED" != "1" ]; then
+    unload || exit 1
+    exit 0
+fi
+
 pg_value_ok "$UIDS"     || pg_reject "target_uids 含非法字符/空项/空格"
 pg_uids_ok "$UIDS"      || pg_reject "target_uids 只能是数字或 数字-数字"
 pg_value_ok "$COMMS"    || pg_reject "target_comms 含非法字符/空项/空格"
@@ -241,15 +268,6 @@ pg_comms_wildcard_ok "$COMMS" || pg_reject "目标 comm 的 * 只能出现在末
 if [ -n "$PG_BAD" ]; then
     log "[!] pid_guard 配置被拒绝：$PG_BAD（本次不加载，修好保存后自动重试）"
     write_status bad_conf "" "" 2
-    # 即便配置无效，enabled=0 的意图仍然要执行（关掉就该卸载）
-    if [ "$ENABLED" != "1" ]; then
-        unload || true
-    fi
-    exit 0
-fi
-
-if [ "$ENABLED" != "1" ]; then
-    unload || exit 1
     exit 0
 fi
 
@@ -264,7 +282,10 @@ case "$KMI_FULL" in
     android17-6.18) SHORT=6.18 ;;
 esac
 if [ -z "$SHORT" ]; then
-    SHORT=$(uname -r | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')
+    # uname -r 可能已被 spoof_uname 伪装，优先读 real_uname.txt 里的真实内核版本
+    _pg_rel=$(sed -n 's/^release=//p' "$STATE/real_uname.txt" 2>/dev/null | head -n 1)
+    [ -n "$_pg_rel" ] || _pg_rel=$(uname -r 2>/dev/null)
+    SHORT=$(printf '%s' "$_pg_rel" | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')
 fi
 KO="$MODDIR/lib/pid_guard/$SHORT/generic_pid_guard.ko"
 if [ ! -f "$KO" ]; then
@@ -277,7 +298,9 @@ HASH=$(conf_hash)
 PREV=$(cat "$STATE/pid_guard.conf_hash" 2>/dev/null)
 if loaded && [ -n "$HASH" ] && [ "$HASH" = "$PREV" ]; then
     hide_self
-    write_status ok "$KMI_FULL" "$SHORT" 0 "$(count_matched)"
+    _pg_be=$(cat "$SYS_MOD/$MODNAME/parameters/backend" 2>/dev/null || true)
+    write_status ok "$KMI_FULL" "$SHORT" 0 "" "$_pg_be"
+    write_status ok "$KMI_FULL" "$SHORT" 0 "$(count_matched)" "$_pg_be"
     exit 0
 fi
 if loaded; then
@@ -290,23 +313,44 @@ if loaded; then
     fi
 fi
 
-# Magisk / APatch 没有 ksud：不要把它们记成 insmod 失败（会在 load.log 里反复刷失败）
-if [ ! -x "$KSUD" ]; then
-    _alt=$(command -v ksud 2>/dev/null)
-    if [ -n "$_alt" ]; then
-        KSUD=$_alt
+# 优先使用 ksud insmod（依次查找 /data/adb/ksu/bin/ksud、/data/adb/ksud、PATH）；
+# 无 ksud 时（Magisk/APatch 或早期 boot 尚未建符号链接）回退系统 insmod，不再直接跳过。
+PG_LOADER=""
+if [ -x "$KSUD" ]; then
+    PG_LOADER="ksud"
+else
+    if [ -z "${PG_KSUD:-}" ] && [ -x /data/adb/ksud ]; then
+        KSUD=/data/adb/ksud
+        PG_LOADER="ksud"
     else
-        log "[=] pid_guard 跳过：当前管理器没有 ksud（Magisk/APatch 路径），状态记为 unsupported"
-        write_status unsupported "$KMI_FULL" "$SHORT" 0
-        exit 0
+        _alt=$(command -v ksud 2>/dev/null)
+        if [ -n "$_alt" ] && [ -x "$_alt" ]; then
+            KSUD=$_alt
+            PG_LOADER="ksud"
+        elif [ -z "${PG_KSUD:-}" ] && command -v insmod >/dev/null 2>&1; then
+            PG_LOADER="insmod"
+        fi
     fi
 fi
+if [ -z "$PG_LOADER" ]; then
+    log "[=] pid_guard 跳过：当前环境无 ksud / insmod，状态记为 unsupported"
+    write_status unsupported "$KMI_FULL" "$SHORT" 0
+    exit 0
+fi
 
-"$KSUD" insmod "$KO" \
-  target_uids="$UIDS" \
-  target_comms="$COMMS" \
-  exclude_comms="$EXCLUDES" >> "$LOG" 2>&1
-rc=$?
+if [ "$PG_LOADER" = "ksud" ]; then
+    "$KSUD" insmod "$KO" \
+      target_uids="$UIDS" \
+      target_comms="$COMMS" \
+      exclude_comms="$EXCLUDES" >> "$LOG" 2>&1
+    rc=$?
+else
+    insmod "$KO" \
+      target_uids="$UIDS" \
+      target_comms="$COMMS" \
+      exclude_comms="$EXCLUDES" >> "$LOG" 2>&1
+    rc=$?
+fi
 if [ "$rc" -ne 0 ] || ! loaded; then
     log "[!] pid_guard insmod 失败 rc=$rc（SUSFS 规则不受影响）"
     rm -f "$STATE/pid_guard.conf_hash" 2>/dev/null
@@ -314,9 +358,12 @@ if [ "$rc" -ne 0 ] || ! loaded; then
     exit 1
 fi
 echo "$HASH" > "$STATE/pid_guard.conf_hash" 2>/dev/null
+_pg_be=$(cat "$SYS_MOD/$MODNAME/parameters/backend" 2>/dev/null || true)
 # 不用 ksud 的原话：ksud insmod 自己会输出「Loaded kernel module: <path>」，
 # 再打一遍日志里就是两行一模一样的内容
-log "[i] pid_guard 已加载（KMI $SHORT，参数已生效）"
+log "[i] pid_guard 已加载（KMI $SHORT，backend=${_pg_be:-unknown}，参数已生效）"
 hide_self
-write_status ok "$KMI_FULL" "$SHORT" 0 "$(count_matched)"
+# 先写 ok 再统计命中进程数：避免开机高负载 /proc 扫描被外层 timeout 截断导致 status 停在旧值
+write_status ok "$KMI_FULL" "$SHORT" 0 "" "$_pg_be"
+write_status ok "$KMI_FULL" "$SHORT" 0 "$(count_matched)" "$_pg_be"
 exit 0

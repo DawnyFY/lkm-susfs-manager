@@ -65,7 +65,7 @@ _pg_tpl_bak="$MODPATH/config/.pid_guard.conf.new"
 INSTALLED=/data/adb/modules/susfs_allinone
 COPIED_CONFIG=0
 if [ -d "$INSTALLED/config" ]; then
-    for _f in config.ini pid_guard.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt allow_lkm_on_kernelpatch; do
+    for _f in config.ini pid_guard.conf prop_spoof.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt allow_lkm_on_kernelpatch; do
         if [ -f "$INSTALLED/config/$_f" ]; then
             cp -f "$INSTALLED/config/$_f" "$MODPATH/config/$_f" 2>/dev/null && COPIED_CONFIG=1 && ui_print "- 保留配置: $_f"
         fi
@@ -122,7 +122,7 @@ exclude_comms=nqiunativecheck"
     if [ -s "$INSTALLED/state/install_key" ]; then
         cp -f "$INSTALLED/state/install_key" "$MODPATH/state/install_key" 2>/dev/null && chmod 600 "$MODPATH/state/install_key" 2>/dev/null && ui_print "- 保留安装密钥"
     fi
-    for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt; do
+    for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt hidden_apps_paths.txt migrated_avc_132; do
         if [ -f "$INSTALLED/state/$_sf" ]; then
             cp -f "$INSTALLED/state/$_sf" "$MODPATH/state/$_sf" 2>/dev/null \
                 && ui_print "- 保留规则清单: state/$_sf"
@@ -197,11 +197,61 @@ else
     KMI=unknown
 fi
 
+# 只清理 lib 下不在标准清单里的多余 .ko（旧版本/手工残留）；标准 8 KMI 官方/fork/pid_guard 全部保留
+if command -v find >/dev/null 2>&1; then
+    _extra_kos=""
+    _known_kmis="android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18"
+    _known_pg="5.10 5.15 6.1 6.6 6.12 6.18"
+    for _ko in $(find "$MODPATH/lib" -type f -name '*.ko' 2>/dev/null); do
+        _rel=${_ko#"$MODPATH"/}
+        _keep=0
+        for _k in $_known_kmis; do
+            case "$_rel" in
+                "lib/susfs_guard_lkm-$_k.ko"|"lib/fork/susfs_guard_lkm-$_k.ko") _keep=1 ;;
+            esac
+        done
+        for _p in $_known_pg; do
+            [ "$_rel" = "lib/pid_guard/$_p/generic_pid_guard.ko" ] && _keep=1
+        done
+        if [ "$_keep" = "0" ]; then
+            rm -f "$_ko"
+            _extra_kos="$_extra_kos $_rel"
+        fi
+    done
+    [ -n "$_extra_kos" ] && ui_print "- 已清理多余 KO:$_extra_kos"
+fi
+
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 chmod 700 "$MODPATH/state" 2>/dev/null
 chmod 600 "$MODPATH/state/install_key" 2>/dev/null
 set_perm "$MODPATH/bin/susfs_insmod" 0 0 0755
 set_perm "$MODPATH/bin/ksu_susfs_good" 0 0 0755
+
+# 预计算 v2.4.0-r8 loader 的 probe map（需要可用 tracefs；失败不致命，首次 -p 加载会自行探测并缓存）
+# 注意：已有本内核缓存或 LKM 已在运行时跳过 -P，避免在已挂钩内核上长时间阻塞安装；
+# 首次全新安装时也必须限 15s 超时，并在超时后清理残留 tracefs 实例。
+_pm_rel=$(uname -r 2>/dev/null || true)
+if [ -n "$_pm_rel" ] && [ -s /data/adb/susfs_probe_map ] && grep -Fq -- "$_pm_rel" /data/adb/susfs_probe_map 2>/dev/null; then
+    ui_print "- probe map 已存在缓存（$_pm_rel），跳过预计算"
+elif [ -d /sys/module/susfs_guard_lkm ]; then
+    ui_print "- SUSFS LKM 已在运行，跳过安装期 probe 预计算（重启加载时自动探测）"
+else
+    _pm_rc=1
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -k 3 15 "$MODPATH/bin/susfs_insmod" -P >/dev/null 2>&1; _pm_rc=$?
+    else
+        "$MODPATH/bin/susfs_insmod" -P >/dev/null 2>&1; _pm_rc=$?
+    fi
+    if [ "$_pm_rc" = "0" ]; then
+        ui_print "- 已预计算 probe map ($_pm_rel)"
+    else
+        if [ -d /sys/kernel/tracing/instances/pw0 ]; then
+            echo 0 > /sys/kernel/tracing/instances/pw0/tracing_on 2>/dev/null || true
+            rmdir /sys/kernel/tracing/instances/pw0 2>/dev/null || true
+        fi
+        ui_print "- 未预计算 probe map（rc=$_pm_rc）；首次 -p 加载时探测"
+    fi
+fi
 for script in action.sh load.sh apply.sh ctl.sh post-fs-data.sh boot-completed.sh service.sh pid_guard.sh pid_guard_ctl.sh; do
     set_perm "$MODPATH/$script" 0 0 0755
 done
@@ -212,7 +262,7 @@ if [ "$KMI" = "unknown" ]; then
 else
     ui_print "- 已为 $KMI 安装 SUSFS LKM"
 fi
-if [ -e /proc/susfs_path ] || [ -e /proc/susfs_hide_mounts ]; then
+if [ ! -d /sys/module/susfs_guard_lkm ] && { [ -e /proc/susfs_path ] || [ -e /proc/susfs_hide_mounts ]; }; then
     ui_print "- 检测到内核已提供 SUSFS 接口（/proc/susfs_*）：将只管理规则，不依赖外挂 LKM"
 fi
 ui_print "- 自带 WebUI：状态 / 配置 / 日志"

@@ -1,14 +1,8 @@
-Subject: [PATCH] kallrecon: recover v1 offsets head from adjacent symbol count
+Subject: [PATCH 3/4] kallrecon: recover v1 offsets head from adjacent symbol count (rebased)
 
-Do not count leading linker padding as symbols or discard real zero-offset aliases.
-Validated against real 5.15 kallsyms metadata: 141331 symbols, 6 padding words.
-Keep midpoint symbol probing and subsequent names/markers validation.
-
-diff --git a/kernel/kallrecon/lib/discover.c b/kernel/kallrecon/lib/discover.c
-index e41e1e2..303d13d 100644
---- a/kernel/kallrecon/lib/discover.c
-+++ b/kernel/kallrecon/lib/discover.c
-@@ -253,6 +253,49 @@ static void publish_offsets(unsigned long cand, int len,
+--- a/kernel/kallrecon/lib/discover.c	2026-12-19 20:59:54.551501000 +0800
++++ b/kernel/kallrecon/lib/discover.c	2026-12-19 20:59:54.959494300 +0800
+@@ -253,6 +253,49 @@
  	klnum_val = len;
  }
  
@@ -58,7 +52,7 @@ index e41e1e2..303d13d 100644
  /* verify a candidate offsets run and publish the globals on success */
  static int commit_offsets(unsigned long cand, int len,
  			  unsigned long *best_cand, int *best_len)
-@@ -261,6 +304,8 @@ static int commit_offsets(unsigned long cand, int len,
+@@ -261,6 +304,8 @@
  
  	if (len < KS_RUN_MIN)
  		return 0;

@@ -19,7 +19,23 @@ cfg_load
 MODDIR=/data/adb/modules/susfs_allinone
 CONFIG=$MODDIR/config
 STATE=$MODDIR/state
-[ "${auto_load:-1}" = "1" ] || { clear_boot_guard_keep_pause; exit 0; }
+# 可选 PID 隐藏开机兜底：即使 auto_load=0 或 apply.sh 提前退出，
+# 只要 pid_guard.conf 已显式启用且尚未加载，仍确保开机自动生效。
+_bc_ensure_pid_guard() {
+    [ -f "$CONFIG/pid_guard.conf" ] || return 0
+    [ "$(conf_get enabled "$CONFIG/pid_guard.conf" 2>/dev/null)" = "1" ] || return 0
+    [ -d /sys/module/generic_pid_guard ] && return 0
+    _bc_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+    if [ -z "$_bc_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
+        . "$MODDIR/kmi.sh"
+        _bc_rel=$(real_kernel_release 2>/dev/null)
+        [ -n "$_bc_rel" ] || _bc_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+        _bc_kmi=$(select_kmi "$_bc_rel" "$MODDIR" 2>/dev/null) || _bc_kmi=""
+    fi
+    sh "$MODDIR/pid_guard.sh" "${_bc_kmi:-unknown}" >/dev/null 2>&1 || true
+}
+
+[ "${auto_load:-1}" = "1" ] || { _bc_ensure_pid_guard; clear_boot_guard_keep_pause; exit 0; }
 
 # 设备已经跑到 boot-completed：上次“加载未完成”的守卫不能永久挡住自动加载。
 # LKM 已就绪：清守卫/loading 后正常 apply。
@@ -57,5 +73,10 @@ esac
 case "$rc" in
     0|5) printf '%s %s\n' "$(date '+%F %T' 2>/dev/null)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" > "$STATE/boot_stage_completed" 2>/dev/null ;;
 esac
+
+# KernelSU / APatch 跳过 service.sh，因此掉线看护必须在这里启动（0=关闭）
+_bc_ensure_pid_guard
+WD=$(cfg_get watchdog_minutes 0 2>/dev/null)
+start_lkm_watchdog "$WD"
 
 exit "$rc"

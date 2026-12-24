@@ -9,6 +9,16 @@ import { mergeStatus, runSerial, setBanner, state, withBusy } from "../store";
 
 const form = reactive({ enabled: false, uids: "", comms: "", excludes: "" });
 const ready = ref(false);
+// 仅在用户主动切换为开启且目标为空时填入建议值，避免 bootstrap 加载时静默篡改表单
+const PG_SUGGEST = { uids: "99000-99999", comms: "probe-*,canProbe*,ivecheck*", excludes: "nqiunativecheck" };
+function onEnabledToggle(): void {
+  if (!form.enabled) return;
+  if (!form.uids.trim() && !form.comms.trim()) {
+    form.uids = PG_SUGGEST.uids;
+    form.comms = PG_SUGGEST.comms;
+    if (!form.excludes.trim()) form.excludes = PG_SUGGEST.excludes;
+  }
+}
 
 const st = computed(() => state.status);
 const RESULT: Record<string, string> = {
@@ -51,10 +61,16 @@ onMounted(bootstrap);
 async function doSave(): Promise<void> {
   await withBusy(async () => {
     try {
+      const uids = form.uids.trim();
+      const comms = form.comms.trim();
+      if (form.enabled && !uids && !comms) {
+        setBanner("err", t("pid.rules.need_target"));
+        return;
+      }
       const text = pidConfBuild({
         enabled: form.enabled ? 1 : 0,
-        uids: form.uids.trim(),
-        comms: form.comms.trim(),
+        uids,
+        comms,
         excludes: form.excludes.trim(),
       });
       // 写入前由 pid_guard_ctl.sh 校验：非法值返回 rejected:，旧配置不会被覆盖
@@ -69,7 +85,7 @@ async function doSave(): Promise<void> {
         mergeStatus(status);
       }
       const res = (state.status.pid_guard_result || "").trim();
-      if (res && res !== "ok" && res !== "unloaded") setBanner("info", res);
+      if (res && res !== "ok" && res !== "unloaded" && res !== "skipped") setBanner("info", res);
       else setBanner("ok", form.enabled ? t("msg.pg_on") : t("msg.pg_off"));
     } catch (e) {
       setBanner("err", t("msg.save_failed", { e: (e as Error).message }));
@@ -113,7 +129,7 @@ async function doRefresh(): Promise<void> {
       <div class="stat" :class="{ ok: st.pid_guard_hidden === '1' }">
         <b>{{ t("pid.hidden") }}</b><span>{{ st.pid_guard_hidden === "1" ? t("common.yes") : t("common.no") }}</span>
       </div>
-      <div class="stat" :class="{ bad: st.pid_guard_result && st.pid_guard_result !== 'ok' && st.pid_guard_result !== 'unloaded' }">
+      <div class="stat" :class="{ bad: st.pid_guard_result && st.pid_guard_result !== 'ok' && st.pid_guard_result !== 'unloaded' && st.pid_guard_result !== 'skipped' }">
         <b>{{ t("pid.result") }}</b><span>{{ RESULT[st.pid_guard_result] || st.pid_guard_result || "—" }}</span>
       </div>
       <div class="stat span-all">
@@ -131,19 +147,19 @@ async function doRefresh(): Promise<void> {
       <template v-else>
         <label class="row">
           <span>{{ t("pid.rules.enable") }}</span>
-          <span class="switch"><input v-model="form.enabled" type="checkbox" /><i /></span>
+          <span class="switch"><input v-model="form.enabled" type="checkbox" @change="onEnabledToggle" /><i /></span>
         </label>
         <div class="field">
           <label>{{ t("pid.rules.uids") }}</label>
-          <input v-model="form.uids" type="text" placeholder="99000-99999" />
+          <input v-model="form.uids" type="text" :placeholder="t('pid.rules.uids_ph')" />
         </div>
         <div class="field">
           <label>{{ t("pid.rules.comms") }}</label>
-          <input v-model="form.comms" type="text" placeholder="probe-*,canProbe*" />
+          <input v-model="form.comms" type="text" :placeholder="t('pid.rules.comms_ph')" />
         </div>
         <div class="field">
           <label>{{ t("pid.rules.excludes") }}</label>
-          <input v-model="form.excludes" type="text" placeholder="nqiunativecheck" />
+          <input v-model="form.excludes" type="text" :placeholder="t('pid.rules.excludes_ph')" />
         </div>
         <p class="hint">{{ t("pid.rules.hint") }}</p>
         <div class="btn-row">

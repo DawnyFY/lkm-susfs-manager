@@ -66,6 +66,20 @@ describe("配置页开关 → 保存 payload", () => {
     expect(typeof sent).toBe("string");
     const missing = SWITCHES.filter(k => !new RegExp("^" + k + "=1$", "m").test(sent));
     expect(missing, "这些开关没被写入: " + missing.join(", ")).toEqual([]);
+    // save_apply 已返回 rules=16，前端直接 mergeStatus，不再触发额外 getStatus
+    expect(api.getStatus).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it("编辑配置后显示未保存提示，保存后清除提示", async () => {
+    const w = await mountTab();
+    expect(w.find(".dirty-tag").exists()).toBe(false);
+    await w.get('[data-testid="kernel_bl_hide"]').setValue(true);
+    expect(w.find(".dirty-tag").exists()).toBe(true);
+    const save = w.findAll("button").find(b => !b.attributes("disabled") && /保存/.test(b.text()));
+    await save!.trigger("click");
+    await flushPromises();
+    expect(w.find(".dirty-tag").exists()).toBe(false);
     w.unmount();
   });
 });

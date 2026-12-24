@@ -22,6 +22,66 @@ export const RULE_ORDER: RuleName[] = [
 
 export type Status = Record<string, string>;
 
+export interface AppEntry {
+  package: string;
+  label: string;
+  icon: string;
+  system: boolean;
+}
+
+function b64Text(s: string): string {
+  try {
+    const bin = atob(s);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  } catch {
+    return "";
+  }
+}
+
+export async function listInstalledApps(): Promise<AppEntry[]> {
+  try {
+    const raw = await exec("CLASSPATH=/data/adb/modules/susfs_allinone/bin/applist.dex app_process /system/bin AppListHelper2 2>/dev/null");
+    const seen = new Set<string>();
+    const entries: AppEntry[] = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const parts = line.split("\t");
+      if (parts.length < 2 || !parts[0]) continue;
+      const pkg = b64Text(parts[0]);
+      if (!pkg || seen.has(pkg)) continue;
+      seen.add(pkg);
+      const label = b64Text(parts[1] || "") || pkg;
+      entries.push({ package: pkg, label, icon: parts[2] ? "data:image/png;base64," + parts[2] : "", system: parts[3] === "1" });
+    }
+    if (entries.length) return entries;
+  } catch {
+    /* fall through to the package-name only fallback */
+  }
+  let raw = "";
+  try {
+    raw = await exec("pm list packages 2>/dev/null");
+  } catch {
+    raw = await exec("cmd package list packages 2>/dev/null");
+  }
+  let sysRaw = "";
+  try {
+    sysRaw = await exec("pm list packages -s 2>/dev/null");
+  } catch {
+    sysRaw = "";
+  }
+  const sysSet = new Set<string>();
+  for (const line of sysRaw.split(/\r?\n/)) {
+    const m = line.trim().match(/^package:(.+)$/);
+    if (m) sysSet.add(m[1].trim());
+  }
+  const set = new Set<string>();
+  for (const line of raw.split(/\r?\n/)) {
+    const m = line.trim().match(/^package:(.+)$/);
+    if (m) set.add(m[1].trim());
+  }
+  return Array.from(set).sort().map((pkg) => ({ package: pkg, label: pkg, icon: "", system: sysSet.has(pkg) }));
+}
+
 export async function getStatus(): Promise<Status> {
   return parseKV(await exec(`${CTL} status`));
 }

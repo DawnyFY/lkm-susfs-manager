@@ -206,7 +206,10 @@ int susfs_btf_struct_size(const char *name, size_t *size)
         const struct btf_type *t = susfs_btf_type(id);
         if (!susfs_btf_named(t, name, BTF_KIND_STRUCT))
             continue;
-        if (!t->size || t->size > 4096 || (found && actual != t->size))
+        /* 4096 was too small for real tables: lsm_static_calls_table is 40320 bytes on
+         * 6.12 and 41120 on 6.18 (one lsm_static_call per hook slot), and the old bound
+         * turned that into -EINVAL, so the >= 6.12 static-call probe refused every KMI. */
+        if (!t->size || t->size > 1024 * 1024 || (found && actual != t->size))
             return -EINVAL;
         actual = t->size;
         found = true;
@@ -214,6 +217,28 @@ int susfs_btf_struct_size(const char *name, size_t *size)
     if (!found)
         return -ENOENT;
     *size = actual;
+    return 0;
+}
+
+/* Number of members of a struct, from the device BTF.  Used to derive how many static
+ * call rows the table has (vlen of a BTF_KIND_STRUCT is its member count). */
+int susfs_btf_struct_member_count(const char *name, u32 *count)
+{
+    u32 id, n = 0;
+    bool found = false;
+
+    for (id = 1; id < susfs_btf_count; id++) {
+        const struct btf_type *t = susfs_btf_type(id);
+        if (!susfs_btf_named(t, name, BTF_KIND_STRUCT))
+            continue;
+        if (found && n != (t->info & 0xffff))
+            return -EINVAL;
+        n = t->info & 0xffff;
+        found = true;
+    }
+    if (!found)
+        return -ENOENT;
+    *count = n;
     return 0;
 }
 
@@ -277,6 +302,92 @@ int susfs_btf_member_offset(const char *name, const char *member,
             return -EINVAL;
         actual = bits / 8;
         found = true;
+    }
+    if (!found)
+        return -ENOENT;
+    *offset = actual;
+    return 0;
+}
+
+/* Same as susfs_btf_member_offset() but without the type-name check: usable
+ * when the member type is a pointer to an internal struct whose BTF name is
+ * not stable enough to match. */
+int susfs_btf_member_offset_any(const char *name, const char *member,
+                                size_t *offset)
+{
+    u32 id;
+    bool found = false;
+    size_t actual = 0;
+
+    for (id = 1; id < susfs_btf_count; id++) {
+        const struct btf_type *t = susfs_btf_type(id);
+        const struct btf_member *m;
+        u32 bits;
+
+        if (!susfs_btf_named(t, name, BTF_KIND_STRUCT))
+            continue;
+        m = susfs_btf_member(t, member);
+        if (!m)
+            return -ENOENT;
+        bits = susfs_btf_member_bits(t, m);
+        if (bits % 8 || bits / 8 > t->size ||
+            (found && actual != bits / 8))
+            return -EINVAL;
+        actual = bits / 8;
+        found = true;
+    }
+    if (!found)
+        return -ENOENT;
+    *offset = actual;
+    return 0;
+}
+
+/* Same as susfs_btf_member_offset_any(), but for a field that moved one level down into an
+ * anonymous struct: 6.18's task_security_struct became
+ *
+ *     struct task_security_struct { struct { u32 sid; u32 seqno; ... } avdcache; };
+ *
+ * so `sid` is no longer a direct member.  The offset is the outer member's offset plus the inner
+ * member's offset; a disagreement between two candidate paths is refused, not averaged. */
+int susfs_btf_member_offset_nested(const char *name, const char *member,
+                                   size_t *offset)
+{
+    u32 id, i;
+    bool found = false;
+    size_t actual = 0;
+
+    for (id = 1; id < susfs_btf_count; id++) {
+        const struct btf_type *t = susfs_btf_type(id);
+        const struct btf_member *members;
+        u32 bits;
+
+        if (!susfs_btf_named(t, name, BTF_KIND_STRUCT))
+            continue;
+        members = (const void *)(t + 1);
+        for (i = 0; i < BTF_INFO_VLEN(t->info); i++) {
+            const struct btf_type *inner;
+            const struct btf_member *im;
+            size_t inner_off;
+
+            inner = susfs_btf_type(susfs_btf_unwrap(members[i].type));
+            if (!inner || BTF_INFO_KIND(inner->info) != BTF_KIND_STRUCT)
+                continue;
+            im = susfs_btf_member(inner, member);
+            if (!im)
+                continue;
+            bits = susfs_btf_member_bits(inner, im);
+            if (bits % 8)
+                return -EINVAL;
+            inner_off = bits / 8;
+            bits = susfs_btf_member_bits(t, &members[i]);
+            if (bits % 8 || bits / 8 > t->size ||
+                t->size - bits / 8 < sizeof(u32))
+                return -EINVAL;
+            if (found && actual != bits / 8 + inner_off)
+                return -EINVAL;
+            actual = bits / 8 + inner_off;
+            found = true;
+        }
     }
     if (!found)
         return -ENOENT;

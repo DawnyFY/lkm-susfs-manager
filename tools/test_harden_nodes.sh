@@ -9,7 +9,7 @@ chk() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 expect=[$3
 
 chk "有 harden_susfs_nodes" "$(grep -c "^harden_susfs_nodes()" "$REPO/common.sh")" "1"
 chk "apply.sh 调用" "$(grep -c "^harden_susfs_nodes$" "$REPO/apply.sh")" "1"
-chk "load.sh 调用" "$(grep -c "harden_susfs_nodes" "$REPO/load.sh")" "1"
+chk "load.sh 调用" "$(grep -c "harden_susfs_nodes" "$REPO/load.sh")" "2"
 chk "函数里覆盖 avc 节点" "$(sed -n "/^harden_susfs_nodes()/,/^}/p" "$REPO/common.sh" | grep -c "proc/susfs_avc_spoof")" "1"
 chk "函数里覆盖 hide_modules" "$(sed -n "/^harden_susfs_nodes()/,/^}/p" "$REPO/common.sh" | grep -c "proc/susfs_hide_modules")" "1"
 

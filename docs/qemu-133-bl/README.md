@@ -41,7 +41,7 @@ python3 -B tools/test_license_compliance.py
 
 源码清单在 make 前从冻结输入生成，执行 pre-inventory/copy/frozen-inventory/post-inventory 一致性检查；这是有界检查，不是原子文件系统快照。每次构建独立目录，最多两路、每路 12 线程。逐版本保存 build.env、build.log、inputs.sha256、source.sha256、完整 serial.log、qemu.exit、inputs.json、verdict 和 bootconfig fixture。
 
-源补丁为 source/upstream-lkm/patches/0004-experimental-bl-proc-view.patch；已在独立的 pre-BL 源快照应用，并逐文件核对与构建输入完全一致。
+源补丁为 source/upstream-lkm/patches/0004-fork-features.patch；已在独立的 pre-BL 源快照应用，并逐文件核对与构建输入完全一致。
 
 ## 历史结果与限制
 

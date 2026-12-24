@@ -24,7 +24,7 @@ export const BOOL_DEFAULT_ON = new Set(["auto_load", "hide_sus_mnts", "skip_dete
 
 export function configDefault(key: string): string {
   if (key === "watchdog_minutes" || key === "replace_rules") return "0";
-  if (["manager_name", "fake_cmdline_value", "force_kmi", "spoof_uname_release", "spoof_uname_version"].includes(key)) {
+  if (["manager_name", "fake_cmdline_value", "force_kmi", "spoof_uname_release", "spoof_uname_version", "priority_uid_filter", "hidden_apps"].includes(key)) {
     return "";
   }
   return BOOL_DEFAULT_ON.has(key) ? "1" : "0";

@@ -49,10 +49,15 @@ cat > "$M/bin/susfs_insmod" <<'EOF'
 M=$(dirname "$(dirname "$0")")
 S=$M/state
 [ -f "$S/loading" ] || { echo missing-marker >> "$S/calls"; exit 99; }
-printf '%s marker=yes attempts=%s\n' "$1" "$(cat "$S/load_attempts")" >> "$S/calls"
+MOD=
+for a in "$@"; do
+  case "$a" in -*) ;; *) MOD=$a; break ;; esac
+done
+[ -n "$MOD" ] || MOD=$1
+printf '%s marker=yes attempts=%s\n' "$MOD" "$(cat "$S/load_attempts")" >> "$S/calls"
 mode=$(cat "$S/mode")
 case "$mode" in
- fallback) case "$1" in */fork/*) exit 1 ;; esac ;;
+ fallback) case "$MOD" in */fork/*) exit 1 ;; esac ;;
  timeout) touch "$S/backend"; exit 124 ;;
  eexist) touch "$S/backend"; echo 'errno 17 EEXIST'; exit 1 ;;
 esac

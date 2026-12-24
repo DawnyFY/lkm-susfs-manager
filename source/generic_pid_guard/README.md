@@ -7,7 +7,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `generic_pid_guard.c` | 唯一源文件（kretprobe `__arm64_sys_getppid`，按 UID 范围 / comm 前缀匹配后改写返回值） |
+| `generic_pid_guard.c` | 唯一源文件（优先替换 `sys_call_table[__NR_getppid]` 函数指针 + O(1) 快速拒绝，零运行时 kprobe/kretprobe；不可用时自动回退 `kretprobe __arm64_sys_getppid`；未配置目标时不注册） |
 | `generic_pid_guard.lds` | 链接脚本 |
 | `Makefile` | `obj-m := generic_pid_guard.o` |
 | `build_one.sh` | 在 DDK 容器里编一个 KMI：`TARGET=<kdir> OUTDIR=<kmi> bash build_one.sh` |
@@ -15,28 +15,31 @@
 
 ## 编译
 
+推荐用固定 digest 的 DDK 批量构建并自动校验 `Module.symvers`：
+
 ```bash
-docker run --rm -v "$PWD:/work" -w /work \
-  ghcr.nju.edu.cn/ylarod/ddk-min:android15-6.6-20260828 \
-  bash -lc 'TARGET=/opt/ddk/kdir/android15-6.6 OUTDIR=6.6 bash build_one.sh'
+bash tools/build_pid_guard_ddk.sh
 ```
 
 ## 产物
 
 | KMI | 产物大小 | sha256 |
 |---|---|---|
-| 5.10 | 259,432 | `cd5d5351014e7f8ba63b8797851f1cc1dfcec899ce4db54630d0d4b3d88c2781` |
-| 5.15 | 264,920 | `5cc5b69b4298b9f89bb45d18b6cb8528c616198680feef997310033bff27e06e` |
-| 6.1 | 268,776 | `c36f084d4189a0d846945c38adaaf66ddc1248a2d88a78a4bac3dc8230bc2148` |
-| 6.6 | 187,640 | `5878c01a484b528f18ab432b57f01da46848be9c95a24dcab329b42008608149` |
-| 6.12 | 199,024 | `3fb239abc96f12134c3b83e4c1b125460502b123fa1e8a573f887cf3337fc0dd` |
-| 6.18 | 209,776 | `0973a7578089e0beb389010bf41a8ddaec4fc140d922638f51cafb030b8f6512` |
+| 5.10 | 320,320 | `f1d955ae0bf7a95a7775cba4d0cd8c2654e00b80462815d5a3b2112f8dc193cb` |
+| 5.15 | 328,440 | `6ad7ae6b85b5e949adc6dd6a5e6272e11b7e22e100d70146cb6d29f010facbd6` |
+| 6.1 | 321,240 | `8c3d576a0c613a06765fc1329bee823d89bb978c13c80999e5058d1bd844ad83` |
+| 6.6 | 217,176 | `cb4bebce15651466eab3200b24e172e3b4549be9e55ea7f1b30906f794be0678` |
+| 6.12 | 231,504 | `24a0948ae0b8a8e7e2efa0ef36ad7d1d22be40bb3d331eb634afa03f2e9a5565` |
+| 6.18 | 242,432 | `7ee448f3f1b5e8080b47ae8725c8d19ef7adb0844c5549f27c06111b06c5ea6b` |
 
 DDK 镜像标签：`android12-5.10-20260828` / `android13-5.15-20260828` / `android14-6.1-20260828` /
 `android15-6.6-20260828` / `android16-6.12-20260828` / `android17-6.18-20260828`。
 
 ## 安全相关约束（不要改回去）
 
-- 三个 `module_param_string(..., 0440)`：目标 UID/comm 清单是检测面信息，sysfs 不能对普通进程可读。
-- `comm_prefix()` 对空前缀返回 `false`：裸 `*` 会命中所有进程，等于全系统伪装 getppid。
-- 只接受 `insmod` 期参数，没有运行时写入口，因此 0440 不影响配置能力（改配置由 `pid_guard.sh` 重载）。
+- 四个参数均为 `module_param_string(..., 0440)`（`target_uids`、`target_comms`、`exclude_comms`、`backend`）：目标 UID/comm 清单与后端状态属于检测面信息，sysfs 不能对普通进程可读。
+- `parse_list()` / `pat_match()`：默认精确匹配 comm，只有显式尾部 `*` 才做前缀匹配；空前缀（含裸 `*`）被忽略。
+- 未配置任何目标时（UID 段与 comm 都为空）保持 `idle`，不挂 `sys_call_table` 也不注册 kretprobe。
+- 默认 `fp` 后端通过 fixmap + `stop_machine` 仅改写 `sys_call_table[__NR_getppid]`（及同地址的 compat 槽位）8 字节指针，不改内核 `.text`，初始化时临时 probe `kallsyms_lookup_name` 后立刻 `unregister_kprobe`，运行时零 kprobe/kretprobe；卸载时恢复指针并执行 `synchronize_rcu()` + `synchronize_rcu_tasks()`（回退 `msleep(50)`）排空在途调用。
+- 仅在内核拒绝 FP 写入或缺少 BTI landing pad / 符号时自动回退到 `kretprobe` 后端（`backend=kretprobe`）。
+- 所有未定义符号均为 GKI `Module.symvers` 导出符号，可继续由 `ksud insmod` / 系统 `insmod` 加载，不依赖 fork LKM。

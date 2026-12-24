@@ -195,7 +195,7 @@ async function doExport(): Promise<void> {
       </template>
     </Sheet>
 
-    <div v-if="abnormalities.length" class="card" role="status" data-testid="abnormal-summary">
+    <div v-if="abnormalities.length" class="card abnormal-card" role="status" data-testid="abnormal-summary">
       <h2>{{ t("status.attention") }}</h2>
       <ul><li v-for="note in abnormalities" :key="note">{{ note }}</li></ul>
     </div>

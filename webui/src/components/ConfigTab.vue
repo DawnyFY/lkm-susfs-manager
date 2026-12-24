@@ -17,6 +17,7 @@ import { configDefault, countRules, getIni, setIni } from "../ini";
 import { getPropTargets, saveBundleAndApply, setPropTargets } from "../api";
 import { mergeStatus, refreshStatus, runSerial, setBanner, state, withBusy } from "../store";
 import Sheet from "./Sheet.vue";
+import AppPicker from "./AppPicker.vue";
 
 const propOpen = ref(false);
 const propText = ref("");
@@ -90,6 +91,15 @@ const kmis = ref<string[]>([]);
 const kmiOpen = ref(false);
 const ruleTab = ref<"sus_path" | "sus_path_loop" | "hide_modules" | "skip_hide" | "advanced">("sus_path");
 const ready = ref(false);
+const savedSnap = ref("");
+
+function currentSnap(): string {
+  const c: Record<string, string> = {};
+  for (const k of Object.keys(cfg).sort()) c[k] = cfg[k] ?? "";
+  return JSON.stringify({ c, r: rules });
+}
+
+const isDirty = computed(() => ready.value && savedSnap.value !== "" && currentSnap() !== savedSnap.value);
 
 function defaultFor(key: string): string {
   return configDefault(key);
@@ -100,6 +110,32 @@ function isOn(key: string): boolean {
 }
 function setOn(key: string, v: boolean): void {
   cfg[key] = v ? "1" : "0";
+}
+
+type AppListKey = "priority_uid_filter" | "hidden_apps";
+const pickerOpen = ref(false);
+const pickerTarget = ref<AppListKey>("priority_uid_filter");
+
+function splitApps(raw: string): string[] {
+  const out: string[] = [];
+  for (const p of String(raw || "").split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)) {
+    if (!out.includes(p)) out.push(p);
+  }
+  return out;
+}
+function appCount(raw: string): number {
+  return splitApps(raw).length;
+}
+function openPicker(target: AppListKey): void {
+  pickerTarget.value = target;
+  pickerOpen.value = true;
+}
+const pickerSelected = computed(() => splitApps(cfg[pickerTarget.value] || ""));
+const pickerTitle = computed(() => t(pickerTarget.value === "hidden_apps" ? "config.hidden_apps" : "config.priority_uid_filter"));
+const pickerHint = computed(() => t(pickerTarget.value === "hidden_apps" ? "config.hidden_apps.hint" : "config.priority_uid_filter.hint"));
+function onPickerConfirm(list: string[]): void {
+  cfg[pickerTarget.value] = list.join("\n");
+  pickerOpen.value = false;
 }
 
 const ruleTabs = computed(() => [
@@ -122,12 +158,14 @@ async function loadAll(): Promise<void> {
   const bundle = await getBundle();
   const text = bundle.config;
   raws.config = text;
-  for (const k of [...BOOL_KEYS, ...PATH_KEYS, "watchdog_minutes", "manager_name", "replace_rules", "fake_cmdline", "fake_cmdline_value", "force_kmi", "spoof_uname", "spoof_uname_release", "spoof_uname_version", "hide_vendor_sepolicy", "vold_isolation"]) {
+  for (const k of [...BOOL_KEYS, ...PATH_KEYS, "watchdog_minutes", "manager_name", "replace_rules", "fake_cmdline", "fake_cmdline_value", "force_kmi", "spoof_uname", "spoof_uname_release", "spoof_uname_version", "hide_vendor_sepolicy", "vold_isolation", "priority_uid_filter", "hidden_apps"]) {
     cfg[k] = getIni(text, k, defaultFor(k));
   }
+  for (const k of ["priority_uid_filter", "hidden_apps"]) cfg[k] = splitApps(cfg[k] || "").join("\n");
   for (const name of RULE_ORDER) {
     rules[name] = bundle.rules[name] ?? "";
   }
+  savedSnap.value = currentSnap();
   ready.value = true;
 }
 
@@ -153,6 +191,18 @@ function retry(): void {
   void bootstrap();
 }
 
+function normalizeApps(text: string): string {
+  const parts = String(text || "").split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const p of parts) {
+    if (p.length > 255 || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(p) || p.includes("..") || p.endsWith(".")) {
+      throw new Error(t("config.apps.invalid", { p }));
+    }
+    if (!out.includes(p)) out.push(p);
+  }
+  return out.join(",");
+}
+
 function buildConfig(): string {
   const watchdog = (cfg.watchdog_minutes || "").trim();
   if (!/^\d+$/.test(watchdog) || !Number.isSafeInteger(Number(watchdog))) {
@@ -174,6 +224,8 @@ function buildConfig(): string {
   out = setIni(out, "spoof_uname_version", (cfg.spoof_uname_version || "").trim());
   out = setIni(out, "hide_vendor_sepolicy", isOn("hide_vendor_sepolicy") ? "1" : "0");
   out = setIni(out, "vold_isolation", isOn("vold_isolation") ? "1" : "0");
+  out = setIni(out, "priority_uid_filter", normalizeApps(cfg.priority_uid_filter || ""));
+  out = setIni(out, "hidden_apps", normalizeApps(cfg.hidden_apps || ""));
   // 旧键：兼容保留，始终写 1（真实分区过滤始终生效）
   out = setIni(out, "skip_legit_mounts", "1");
   raws.config = out;
@@ -186,23 +238,52 @@ const switchNotice = ref("");
 
 async function doSave(): Promise<void> {
   await withBusy(async () => {
+    const t0 = performance.now();
     try {
       // 一次往返搞定「保存 + 应用 + 摘要」，避免三次 WebView 往返叠加成几十秒
       const r = await saveBundleAndApply(buildConfig(), rules);
       const out = r.stdout;
       if (!out.includes("saved")) throw new Error((out || r.stderr).trim() || "save failed");
       const detail = (r.stdout || r.stderr || "").trim();
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
       switchNotice.value = detail;
-      if (r.code === 0) setBanner("ok", t("msg.applied"));
+      savedSnap.value = currentSnap();
+      if (r.code === 0) setBanner("ok", t("config.saved_in", { s: elapsed }));
       // 部分失败时把后端给的明细原样带上：以前在这里塞了个字面量 "-"，
       // 明明已经拿到 detail（哪条规则失败、为什么）却只显示「失败 - 条」。
       else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("msg.partial") + (detail ? " · " + detail : ""));
       else setBanner("err", t("msg.apply_failed", { e: detail || String(r.code) }));
-      // apply 的输出里已经带了规则数，直接用它更新状态即可；
-      // 再跑一次完整 ctl.sh status 要多花约 1 秒，用户在这段时间里看不到任何反馈。
-      const m = detail.match(/规则数[:：]\s*(\d+)/);
-      if (m) mergeStatus({ rules: m[1] });
-      else await refreshStatus();
+      // 直接从 save_apply 输出的键值行同步前端状态，省去一次完整 ctl.sh status（约 2.6s）
+      const patch: Record<string, string> = {
+        kernel_bl_hide_requested: isOn("kernel_bl_hide") ? "1" : "0",
+        prop_spoof_requested: isOn("prop_spoof") ? "1" : "0",
+        proc_view_requested: isOn("proc_view") ? "1" : "0",
+        lkm_source_requested: isOn("use_fork_lkm") ? "fork" : "official",
+        auto_load: isOn("auto_load") ? "1" : "0",
+      };
+      let hasRules = false;
+      for (const line of detail.split(/\r?\n/)) {
+        const eq = line.indexOf("=");
+        if (eq > 0) {
+          const k = line.slice(0, eq).trim();
+          const v = line.slice(eq + 1).trim();
+          if (k === "rules" && /^\d+$/.test(v)) {
+            patch.rules = v;
+            hasRules = true;
+          } else if (k === "apply_result" || k === "kernel_bl_hide_status" || k === "prop_spoof_status" || k === "proc_view_runtime") {
+            if (v) patch[k] = v;
+          }
+        }
+      }
+      if (!hasRules) {
+        const m = detail.match(/规则数[:：]\s*(\d+)/);
+        if (m) {
+          patch.rules = m[1];
+          hasRules = true;
+        }
+      }
+      mergeStatus(patch);
+      if (!hasRules) await refreshStatus();
     } catch (e) {
       setBanner("err", t("msg.save_failed", { e: (e as Error).message }));
     }
@@ -369,6 +450,26 @@ async function doReset(): Promise<void> {
       </div>
 
       <div class="card">
+        <h2>{{ t("config.app_hiding") }}</h2>
+        <button type="button" class="row picker-row" data-testid="priority-uid-picker" @click="openPicker('priority_uid_filter')">
+          <span>{{ t("config.priority_uid_filter") }}</span>
+          <span class="picker-meta">
+            <span class="picker-count">{{ appCount(cfg.priority_uid_filter) ? t("config.apps.count", { n: appCount(cfg.priority_uid_filter) }) : t("common.none") }}</span>
+            <span class="switch" :class="{ on: appCount(cfg.priority_uid_filter) > 0 }"><i /></span>
+          </span>
+        </button>
+        <p class="hint">{{ t("config.priority_uid_filter.hint") }}</p>
+        <button type="button" class="row picker-row" data-testid="hidden-apps-picker" @click="openPicker('hidden_apps')">
+          <span>{{ t("config.hidden_apps") }}</span>
+          <span class="picker-meta">
+            <span class="picker-count">{{ appCount(cfg.hidden_apps) ? t("config.apps.count", { n: appCount(cfg.hidden_apps) }) : t("common.none") }}</span>
+            <span class="switch" :class="{ on: appCount(cfg.hidden_apps) > 0 }"><i /></span>
+          </span>
+        </button>
+        <p class="hint">{{ t("config.hidden_apps.hint") }}</p>
+      </div>
+
+      <div class="card">
         <h2>{{ t("config.paths") }}</h2>
         <label v-for="k in PATH_KEYS" :key="k" class="row">
           <span>{{ t("config." + k) }}</span>
@@ -417,6 +518,7 @@ async function doReset(): Promise<void> {
           <span class="switch"><input data-testid="prop_spoof" type="checkbox" :checked="isOn('prop_spoof')" @change="setOn('prop_spoof', ($event.target as HTMLInputElement).checked)" /><i /></span>
         </label>
         <p class="hint">{{ t("config.prop.hint") }}</p>
+        <p class="hint" data-testid="prop-live">{{ t("config.switch.live") }}: {{ state.status.prop_spoof_status || t("status.unknown") }}</p>
 
         <label class="row">
           <span>{{ t("config.proc_view") }}</span>
@@ -424,7 +526,6 @@ async function doReset(): Promise<void> {
         </label>
         <p class="hint">{{ t("config.proc_view.hint") }}</p>
         <p class="hint" data-testid="pv-live">{{ t("config.switch.live") }}: {{ state.status.proc_view_runtime || t("status.unknown") }}</p>
-        <p class="hint" data-testid="prop-live">{{ t("config.switch.live") }}: {{ state.status.prop_spoof_status || t("status.unknown") }}</p>
         <p v-if="switchNotice" class="hint" data-testid="switch-notice">{{ switchNotice }}</p>
         <div class="btn-row">
           <button class="btn ghost" type="button" :disabled="state.busy" data-testid="prop-targets" @click="openPropTargets">
@@ -481,7 +582,7 @@ async function doReset(): Promise<void> {
           <span>{{ t("config.fake_cmdline") }}</span>
           <span class="switch"><input type="checkbox" :checked="isOn('fake_cmdline')" @change="setOn('fake_cmdline', ($event.target as HTMLInputElement).checked)" /><i /></span>
         </label>
-        <div class="field">
+        <div class="field" :class="{ dimmed: !isOn('fake_cmdline') }">
           <label>{{ t("config.fake_cmdline_value") }}</label>
           <input v-model="cfg.fake_cmdline_value" type="text" :placeholder="t('config.fake_cmdline_value.ph')" />
         </div>
@@ -489,11 +590,11 @@ async function doReset(): Promise<void> {
           <span>{{ t("config.spoof_uname") }}</span>
           <span class="switch"><input type="checkbox" :checked="isOn('spoof_uname')" @change="setOn('spoof_uname', ($event.target as HTMLInputElement).checked)" /><i /></span>
         </label>
-        <div class="field">
+        <div class="field" :class="{ dimmed: !isOn('spoof_uname') }">
           <label>{{ t("config.spoof_uname_release") }}</label>
           <input v-model="cfg.spoof_uname_release" type="text" placeholder="6.6.99-custom" />
         </div>
-        <div class="field">
+        <div class="field" :class="{ dimmed: !isOn('spoof_uname') }">
           <label>{{ t("config.spoof_uname_version") }}</label>
           <input v-model="cfg.spoof_uname_version" type="text" placeholder="#1 SMP PREEMPT" />
         </div>
@@ -537,20 +638,54 @@ async function doReset(): Promise<void> {
         <textarea v-else v-model="rules[ruleTab as RuleName]" />
       </div>
 
-      <div class="btn-row">
-        <button class="btn primary" type="button" :disabled="state.busy" @click="doSave">
-          {{ state.busy ? t("common.busy") : t("common.save") }}
-        </button>
-        <button class="btn ghost" type="button" :disabled="state.busy" @click="doImport">{{ t("config.import") }}</button>
-        <button
-          :class="['btn', 'ghost', { danger: confirmReset }]"
-          type="button"
-          :disabled="state.busy"
-          @click="doReset"
-        >
-          {{ confirmReset ? t("config.reset.confirm") : t("config.reset") }}
-        </button>
+      <div class="config-footer-actions">
+        <p v-if="isDirty" class="dirty-bar"><span class="dirty-tag">{{ t("config.dirty") }}</span></p>
+        <div class="btn-row">
+          <button class="btn primary" type="button" :disabled="state.busy" @click="doSave">
+            {{ state.busy ? t("common.busy") : t("common.save") }}
+          </button>
+          <button class="btn ghost" type="button" :disabled="state.busy" @click="doImport">{{ t("config.import") }}</button>
+          <button
+            :class="['btn', 'ghost', { danger: confirmReset }]"
+            type="button"
+            :disabled="state.busy"
+            @click="doReset"
+          >
+            {{ confirmReset ? t("config.reset.confirm") : t("config.reset") }}
+          </button>
+        </div>
       </div>
     </template>
+    <AppPicker :open="pickerOpen" :title="pickerTitle" :hint="pickerHint" :selected="pickerSelected" @close="pickerOpen = false" @confirm="onPickerConfirm" />
   </div>
 </template>
+
+<style scoped>
+.picker-row {
+  width: 100%;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.picker-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.picker-count {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.picker-row .switch.on i {
+  background: var(--accent);
+}
+.picker-row .switch.on i::after {
+  transform: translateX(calc(var(--switch-w) - var(--switch-knob) - 6px));
+}
+</style>

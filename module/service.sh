@@ -16,7 +16,21 @@ esac
 
 cfg_ensure
 cfg_load
-[ "${auto_load:-1}" = "1" ] || exit 0
+_sv_ensure_pid_guard() {
+    [ -f "$CONFIG/pid_guard.conf" ] || return 0
+    [ "$(conf_get enabled "$CONFIG/pid_guard.conf" 2>/dev/null)" = "1" ] || return 0
+    [ -d /sys/module/generic_pid_guard ] && return 0
+    _sv_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+    if [ -z "$_sv_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
+        . "$MODDIR/kmi.sh"
+        _sv_rel=$(real_kernel_release 2>/dev/null)
+        [ -n "$_sv_rel" ] || _sv_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+        _sv_kmi=$(select_kmi "$_sv_rel" "$MODDIR" 2>/dev/null) || _sv_kmi=""
+    fi
+    sh "$MODDIR/pid_guard.sh" "${_sv_kmi:-unknown}" >/dev/null 2>&1 || true
+}
+
+[ "${auto_load:-1}" = "1" ] || { _sv_ensure_pid_guard; exit 0; }
 
 # 与 boot-completed 一致：只有应用真正跑完才清除开机守卫标记。
 # 少了这一步，Magisk 下守卫永远不会清除，下一次开机会误判为“上次没启动成功”。
@@ -36,19 +50,7 @@ esac
 # 必须与 cfg_load 同一套解析：conf_get 是 grep|cut，不剥 CR 与行内注释、且取第一条，
 # 于是 "5\r" / "5  # x" / 重复键都会让下面的数字判断把它当非法值 → 看护静默关闭。
 WD=$(cfg_get watchdog_minutes 0 2>/dev/null)
-case "$WD" in ''|*[!0-9]*) WD=0 ;; esac
-if [ "$WD" -gt 0 ] 2>/dev/null; then
-    (
-        _wd_n=0
-        while :; do
-            sleep $((WD * 60)) 2>/dev/null || exit 0
-            _wd_n=$((_wd_n + 1))
-            if [ ! -d /sys/module/susfs_guard_lkm ] && [ ! -e /proc/susfs_path ]; then
-                echo "[!] $(date '+%F %T' 2>/dev/null) LKM 不在（第 $_wd_n 次检查），尝试重载" >> "$MODDIR/apply.log" 2>/dev/null
-                AUTOLOAD=1 sh "$MODDIR/apply.sh" >> "$MODDIR/apply.log" 2>&1 || true
-            fi
-        done
-    ) &
-fi
+_sv_ensure_pid_guard
+start_lkm_watchdog "$WD"
 
 exit "$rc"

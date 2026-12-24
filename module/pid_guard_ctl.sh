@@ -63,17 +63,19 @@ comms_wildcard_ok() {
 fail() { echo "rejected: $1" >&2; exit 1; }
 
 validate() {
-    _v_en=$(grep -m1 '^enabled=' "$1" 2>/dev/null | cut -d= -f2-)
-    _v_uids=$(grep -m1 '^target_uids=' "$1" 2>/dev/null | cut -d= -f2-)
-    _v_comms=$(grep -m1 '^target_comms=' "$1" 2>/dev/null | cut -d= -f2-)
-    _v_exc=$(grep -m1 '^exclude_comms=' "$1" 2>/dev/null | cut -d= -f2-)
+    _v_en=$(grep -m1 '^enabled=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')
+    _v_uids=$(grep -m1 '^target_uids=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')
+    _v_comms=$(grep -m1 '^target_comms=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')
+    _v_exc=$(grep -m1 '^exclude_comms=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')
     [ -n "$_v_en" ] || fail "missing enabled"
     case "$_v_en" in 0|1) ;; *) fail "enabled must be 0 or 1" ;; esac
     value_ok "$_v_uids"  || fail "target_uids illegal char / empty item / space"
     uids_ok "$_v_uids"   || fail "target_uids must be digits or digits-digits"
     value_ok "$_v_comms" || fail "target_comms illegal char / empty item / space"
     value_ok "$_v_exc"   || fail "exclude_comms illegal char / empty item / space"
-    [ -n "$_v_uids$_v_comms" ] || fail "target_uids and target_comms cannot both be empty"
+    if [ "$_v_en" = "1" ]; then
+        [ -n "$_v_uids$_v_comms" ] || fail "target_uids and target_comms cannot both be empty"
+    fi
     case "$_v_uids$_v_exc" in *'*'*) fail "wildcard * not allowed in uid/exclude" ;; esac
     comms_wildcard_ok "$_v_comms" || fail "comm wildcard * only allowed as a trailing *"
     case ",$_v_comms," in

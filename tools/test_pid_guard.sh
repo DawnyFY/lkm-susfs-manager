@@ -73,6 +73,17 @@ chk "enabled=0 未加载 返回 0" "$(run 0 android15-6.6)" "0"
 chk "enabled=0 未加载 结果 skipped" "$(status)" "skipped"
 chk "enabled=0 未加载 不调用 ksud" "$(ksud_calls)" "0"
 
+# 1b. enabled=0 且目标为空（新出厂默认）：静默跳过，不报 bad_conf / 拒绝日志
+reset
+printf 'enabled=0\ntarget_uids=\ntarget_comms=\nexclude_comms=\n' > "$MOD/config/pid_guard.conf"
+rm -f "$MOD/state/pid_guard.status" "$MOD/load.log" "$MOD/state/pid_guard.conf_hash"
+: > "$ARGS"
+env PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android15-6.6 >/dev/null 2>&1
+chk "enabled=0 空目标 返回 0" "$?" "0"
+chk "enabled=0 空目标 结果 skipped" "$(status)" "skipped"
+chk "enabled=0 空目标 不写拒绝日志" "$(loghas '不能同时为空')" "no"
+
 # 2. enabled=0 且已加载：主动卸载（G4）
 reset
 mkdir -p "$SYSMOD/generic_pid_guard"
@@ -154,6 +165,10 @@ target_uids=99000-99999
 target_comms=probe-*, canProbe*
 exclude_comms=')" "rejected: target_comms illegal char / empty item / space"
 chk "拒绝后旧配置未被覆盖" "$(grep -c '^target_comms=probe-\*,canProbe\*$' "$MOD/config/pid_guard.conf")" "1"
+chk "关闭态空目标允许保存" "$(setpg 'enabled=0
+target_uids=
+target_comms=
+exclude_comms=')" "saved"
 chk "裸 * 被拒绝" "$(setpg 'enabled=1
 target_uids=99000
 target_comms=*
@@ -189,6 +204,21 @@ env PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD
 chk "读取侧不执行命令替换" "$([ -e "$TMP/PWNED" ] && echo yes || echo no)" "no"
 chk "读取侧结果 bad_conf" "$(status)" "bad_conf"
 chk "读取侧不 insmod" "$(ksud_calls)" "0"
+
+# 11. count_matched 行为验证（模拟 /proc/[0-9]*/status：comm 前缀 / UID 段 / 排除 / 含空格 comm）
+reset
+FPROC="$TMP/fakeproc"
+mkdir -p "$FPROC/101" "$FPROC/102" "$FPROC/103" "$FPROC/104" "$FPROC/105"
+printf 'Name:\tprobe-leaf\nUid:\t10000\t10000\t10000\t10000\n' > "$FPROC/101/status"
+printf 'Name:\tapp_isolated\nUid:\t99012\t99012\t99012\t99012\n' > "$FPROC/102/status"
+printf 'Name:\tnqiunativecheck\nUid:\t99013\t99013\t99013\t99013\n' > "$FPROC/103/status"
+printf 'Name:\tSurge kthread\nUid:\t0\t0\t0\t0\n' > "$FPROC/104/status"
+printf 'Name:\tcanProbeTest\nUid:\t10234\t10234\t10234\t10234\n' > "$FPROC/105/status"
+seed 1
+rm -f "$MOD/state/pid_guard.matched"
+env PG_PROC="$FPROC" PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android15-6.6 >/dev/null 2>&1
+chk "count_matched 精确统计（命中 101/102/105，排除 103，忽略 104）" "$(sed -n 's/^matched=//p' "$MOD/state/pid_guard.status")" "3"
 
 rm -rf "$TMP"
 exit "$fail"

@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/inforcqb/susfs4ksu-for-lkm",
-  "tag": "ver2.3.0",
+  "tag": "v2.4.0-r8",
   "architecture": "arm64",
   "supported_kmis": [
     "android12-5.10",
@@ -13,29 +13,29 @@
     "android17-6.18"
   ],
   "assets_sha256": {
-    "susfs_guard_lkm-android12-5.10.ko": "b37302ceae91f700d13ebe62994d096b1dff108dfeddaf2c63a47812fc618b04",
-    "susfs_guard_lkm-android13-5.10.ko": "baa9671b72a269ffdd89fed615eb21558668314490b6a56fd8bfb708151faa33",
-    "susfs_guard_lkm-android13-5.15.ko": "bd5c85dd48e3b9d6c5d738ac966f995c9ae36bd1a74790948b63337062810e14",
-    "susfs_guard_lkm-android14-5.15.ko": "1ac244c46b9aeebd62fa40f45ee464ffcc0cb8e1d9eda1126df9bbd8650a288c",
-    "susfs_guard_lkm-android14-6.1.ko": "968820536c7b405a3d43f323b097661d9a4f3cbda23ea527a4091afd5340612e",
-    "susfs_guard_lkm-android15-6.6.ko": "214b8d5828e45c1307540fe4367beff013370be620cd3f9ad5754ca05515e182",
-    "susfs_guard_lkm-android16-6.12.ko": "7051759ab8dd10099f83c7c4a0c9e6b98d18f81e6b49a22323b501133de0baa4",
-    "susfs_guard_lkm-android17-6.18.ko": "3b5ea3ed23cb49bf7887df90e3e5f9db0fec8d6bfc23deef37bb6466214c6faa",
-    "susfs_insmod": "31ba51ada59345dd7d259ffa19bf76bad602c17a29c29058fe3df3a28702d1cf",
-    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "dac17a3c95749db9b67c0e940987227169b0b5c60e71664e2753c82d3898b370",
-    "lib/fork/susfs_guard_lkm-android13-5.10.ko": "ecf59be1cdafeb5a0ebb67c2b9aa99d51adebc4945c8ae25f8854a0f0efe952c",
-    "lib/fork/susfs_guard_lkm-android13-5.15.ko": "185f8be9e11882b5dfa31c130e6d703f9eed2f45289603d10930165902a3af07",
-    "lib/fork/susfs_guard_lkm-android14-5.15.ko": "b35e0d0f0c5b224b89159bc3c44e92445f75d01bf935bb802ec57a3ad7ff04f3",
-    "lib/fork/susfs_guard_lkm-android14-6.1.ko": "80bee6d532bc5415898fd0c657f7cd897fd9e949cda49d38a2ea7334a2f57ca8",
-    "lib/fork/susfs_guard_lkm-android15-6.6.ko": "447261ca16ef3acd7500e5f5f5cdea34a6c7ca8cf56b758f5808c615ea81e660",
-    "lib/fork/susfs_guard_lkm-android16-6.12.ko": "92190c032cf06e996a380a90264969137bd7a53aae05165dc5408fec28b5165f",
-    "lib/fork/susfs_guard_lkm-android17-6.18.ko": "bc9e44fa45b7fb5a5aa09da18f8dfe7380415437cf8c467172aef4100797457c",
-    "lib/pid_guard/5.10/generic_pid_guard.ko": "cd5d5351014e7f8ba63b8797851f1cc1dfcec899ce4db54630d0d4b3d88c2781",
-    "lib/pid_guard/5.15/generic_pid_guard.ko": "5cc5b69b4298b9f89bb45d18b6cb8528c616198680feef997310033bff27e06e",
-    "lib/pid_guard/6.1/generic_pid_guard.ko": "c36f084d4189a0d846945c38adaaf66ddc1248a2d88a78a4bac3dc8230bc2148",
-    "lib/pid_guard/6.12/generic_pid_guard.ko": "3fb239abc96f12134c3b83e4c1b125460502b123fa1e8a573f887cf3337fc0dd",
-    "lib/pid_guard/6.18/generic_pid_guard.ko": "0973a7578089e0beb389010bf41a8ddaec4fc140d922638f51cafb030b8f6512",
-    "lib/pid_guard/6.6/generic_pid_guard.ko": "5878c01a484b528f18ab432b57f01da46848be9c95a24dcab329b42008608149"
+    "susfs_guard_lkm-android12-5.10.ko": "6ff4a92af5ba0da6eadd57673233cfde8a9e0972ff441094e2423938aff11589",
+    "susfs_guard_lkm-android13-5.10.ko": "913ae1c1f5e87219e8b2528d8a3a9585fe9ea84477009186d6ff0313218c2ce7",
+    "susfs_guard_lkm-android13-5.15.ko": "bc3f6fd5930c23afd901cd193f26c022f1afa20abb9f2771013bf199586055ff",
+    "susfs_guard_lkm-android14-5.15.ko": "14b424f7e95e9258cb7731001eea52d379b9c29140caae720dae08626a6fa142",
+    "susfs_guard_lkm-android14-6.1.ko": "1af203b71a7357148697b07166ff754b2e08d56974cfc4dae4f3d418043687ba",
+    "susfs_guard_lkm-android15-6.6.ko": "ae217a59daceec6df1af92438fe59c62f9b4e8076a31e9294320fff7bcfc55bb",
+    "susfs_guard_lkm-android16-6.12.ko": "fcd60bb71e5dd8fa4e0cf78897f48104c8e2c677c5f3ed0f3a35e32506a8e867",
+    "susfs_guard_lkm-android17-6.18.ko": "bb0e953322b04bf6759354a86e2a8503dc3fac94859b2be61893164cc4550f52",
+    "susfs_insmod": "c334d52cd74b1ec0bbf0a4983a7b78ae7bf8032e5102897d0341e26157e3d7cb",
+    "lib/fork/susfs_guard_lkm-android12-5.10.ko": "e253b9b8749e8ff5e70a8524a698b1072104a88572f0df548a72ad9fd9d6ffb0",
+    "lib/fork/susfs_guard_lkm-android13-5.10.ko": "bdc0c4f5fbe4a6fce44dbb3079fa678512406fcc057f5203420c8bb4c789c7a8",
+    "lib/fork/susfs_guard_lkm-android13-5.15.ko": "b262a1b47a4eb669c6938019554f28068b7d9af0598408455e92d81a09302741",
+    "lib/fork/susfs_guard_lkm-android14-5.15.ko": "20245f2903d6c2e143714745b90c9d4730b6ed33d43e18dbac4ada6e2cbe970b",
+    "lib/fork/susfs_guard_lkm-android14-6.1.ko": "87c635ab023b4c48bbf96e23beeaabfcf01d17b48b147fb6a3c9f56a04d9ca53",
+    "lib/fork/susfs_guard_lkm-android15-6.6.ko": "ae12e1a4afb35f0c39b8d481adafca1e59df36f9abaf1952966c4e07e480d396",
+    "lib/fork/susfs_guard_lkm-android16-6.12.ko": "2019ff5fb5f9aa03c2f2db62a0f3bd1c2e3c265103a1540c5db69f8c9e5239ba",
+    "lib/fork/susfs_guard_lkm-android17-6.18.ko": "b13dca5f1dcf1cf06ff7e59871bb1a45c79eee15485d6f8fae27023cc3bb6970",
+    "lib/pid_guard/5.10/generic_pid_guard.ko": "f1d955ae0bf7a95a7775cba4d0cd8c2654e00b80462815d5a3b2112f8dc193cb",
+    "lib/pid_guard/5.15/generic_pid_guard.ko": "6ad7ae6b85b5e949adc6dd6a5e6272e11b7e22e100d70146cb6d29f010facbd6",
+    "lib/pid_guard/6.1/generic_pid_guard.ko": "8c3d576a0c613a06765fc1329bee823d89bb978c13c80999e5058d1bd844ad83",
+    "lib/pid_guard/6.12/generic_pid_guard.ko": "24a0948ae0b8a8e7e2efa0ef36ad7d1d22be40bb3d331eb634afa03f2e9a5565",
+    "lib/pid_guard/6.18/generic_pid_guard.ko": "7ee448f3f1b5e8080b47ae8725c8d19ef7adb0844c5549f27c06111b06c5ea6b",
+    "lib/pid_guard/6.6/generic_pid_guard.ko": "cb4bebce15651466eab3200b24e172e3b4549be9e55ea7f1b30906f794be0678"
   },
   "license": "GPL-2.0",
   "components": [
@@ -46,12 +46,12 @@
         "bin/susfs_insmod"
       ],
       "author": "inforcqb",
-      "repository": "https://github.com/inforcqb/susfs4ksu-lkm",
-      "tag": "ver2.3.0",
+      "repository": "https://github.com/inforcqb/susfs4ksu-for-lkm",
+      "tag": "v2.4.0-r8",
       "license": "GPL-2.0",
       "license_file": "LICENSE",
       "modified": false,
-      "source_offer": "https://github.com/inforcqb/susfs4ksu-for-lkm/tree/ver2.3.0",
+      "source_offer": "https://github.com/inforcqb/susfs4ksu-for-lkm/tree/v2.4.0-r8",
       "original_author": "simonpunk (SUSFS / susfs4ksu, GPL-2.0); LKM port by inforcqb"
     },
     {
@@ -60,15 +60,17 @@
         "bin/ksu_susfs_good"
       ],
       "author": "sidex15 & simonpunk",
-      "repository": "https://github.com/sidex15/susfs4ksu-module",
-      "tag": "v1.5.2+_R28",
-      "upstream_path": "tools/ksu_susfs_arm64",
+      "repository": "https://github.com/sidex15/susfs4ksu-binaries",
+      "tag": "universal-binary",
+      "upstream_path": "ksu_susfs_arm64",
       "license": "AGPL-3.0",
       "license_file": "LICENSE-AGPL-3.0",
       "modified": false,
-      "sha256": "8B9FA0174AB9BC95910258F935628DFB9B551AE9B5074BA0EB1FA85E06590641",
-      "size": 43588,
-      "source_offer": "https://github.com/sidex15/susfs4ksu-module/tree/v1.5.2%2B"
+      "sha256": "CE3F111E3B1310AB87668EC989A9ABBF0C7AB424679942EBF48D8999B9B306FD",
+      "size": 45402,
+      "source_offer": "https://github.com/sidex15/susfs4ksu-binaries/tree/78ad42654cbae06a12a7b2991def2a29108388cd",
+      "branch": "universal-binary",
+      "commit": "78ad42654cbae06a12a7b2991def2a29108388cd"
     },
     {
       "name": "Probe PID Guard LKM",
@@ -85,23 +87,23 @@
       "license": "GPL-2.0",
       "modified": "self-developed, not derived from upstream; built per KMI with DDK images",
       "assets_sha256": {
-        "lib/pid_guard/5.10/generic_pid_guard.ko": "cd5d5351014e7f8ba63b8797851f1cc1dfcec899ce4db54630d0d4b3d88c2781",
-        "lib/pid_guard/5.15/generic_pid_guard.ko": "5cc5b69b4298b9f89bb45d18b6cb8528c616198680feef997310033bff27e06e",
-        "lib/pid_guard/6.1/generic_pid_guard.ko": "c36f084d4189a0d846945c38adaaf66ddc1248a2d88a78a4bac3dc8230bc2148",
-        "lib/pid_guard/6.12/generic_pid_guard.ko": "3fb239abc96f12134c3b83e4c1b125460502b123fa1e8a573f887cf3337fc0dd",
-        "lib/pid_guard/6.18/generic_pid_guard.ko": "0973a7578089e0beb389010bf41a8ddaec4fc140d922638f51cafb030b8f6512",
-        "lib/pid_guard/6.6/generic_pid_guard.ko": "5878c01a484b528f18ab432b57f01da46848be9c95a24dcab329b42008608149"
+        "lib/pid_guard/5.10/generic_pid_guard.ko": "f1d955ae0bf7a95a7775cba4d0cd8c2654e00b80462815d5a3b2112f8dc193cb",
+        "lib/pid_guard/5.15/generic_pid_guard.ko": "6ad7ae6b85b5e949adc6dd6a5e6272e11b7e22e100d70146cb6d29f010facbd6",
+        "lib/pid_guard/6.1/generic_pid_guard.ko": "8c3d576a0c613a06765fc1329bee823d89bb978c13c80999e5058d1bd844ad83",
+        "lib/pid_guard/6.12/generic_pid_guard.ko": "24a0948ae0b8a8e7e2efa0ef36ad7d1d22be40bb3d331eb634afa03f2e9a5565",
+        "lib/pid_guard/6.18/generic_pid_guard.ko": "7ee448f3f1b5e8080b47ae8725c8d19ef7adb0844c5549f27c06111b06c5ea6b",
+        "lib/pid_guard/6.6/generic_pid_guard.ko": "cb4bebce15651466eab3200b24e172e3b4549be9e55ea7f1b30906f794be0678"
       },
       "source_directory": "source/generic_pid_guard"
     },
     {
       "name": "SUSFS fork build (optional, use_fork_lkm=1)",
-      "upstream": "inforcqb/susfs4ksu-for-lkm tag ver2.3.0 (commit 0e9f088)",
+      "upstream": "inforcqb/susfs4ksu-for-lkm tag v2.4.0-r8 (commit 46db2bb)",
       "patches": [
         "patches/0001-proc-add-loop.patch",
         "patches/0002-gcc-compat.patch",
         "patches/0003-kallrecon-v1-padding.patch",
-        "patches/0004-experimental-bl-proc-view.patch"
+        "patches/0004-fork-features.patch"
       ],
       "how_built": "tools/build_fork_ddk.sh：用上游 CI 同一批按 digest 固定的 DDK 镜像（ghcr.io/ylarod/ddk-min:<kmi>-20260828@sha256:…）在镜像内构建，镜像自带该 KMI 的真实 GKI 头、Module.symvers 与 clang。不在本仓库自建树上编译。",
       "versions": true,
@@ -120,14 +122,14 @@
       "version_crc_check": false,
       "versions_note": "DDK 构建天然不产出 CRC 条目（__versions sh_size=0）；内核因此在 module_layout 上打印 no symbol version 后放行，加载成功不能反推 ABI 完全相符",
       "assets_sha256": {
-        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "dac17a3c95749db9b67c0e940987227169b0b5c60e71664e2753c82d3898b370",
-        "lib/fork/susfs_guard_lkm-android13-5.10.ko": "ecf59be1cdafeb5a0ebb67c2b9aa99d51adebc4945c8ae25f8854a0f0efe952c",
-        "lib/fork/susfs_guard_lkm-android13-5.15.ko": "185f8be9e11882b5dfa31c130e6d703f9eed2f45289603d10930165902a3af07",
-        "lib/fork/susfs_guard_lkm-android14-5.15.ko": "b35e0d0f0c5b224b89159bc3c44e92445f75d01bf935bb802ec57a3ad7ff04f3",
-        "lib/fork/susfs_guard_lkm-android14-6.1.ko": "80bee6d532bc5415898fd0c657f7cd897fd9e949cda49d38a2ea7334a2f57ca8",
-        "lib/fork/susfs_guard_lkm-android15-6.6.ko": "447261ca16ef3acd7500e5f5f5cdea34a6c7ca8cf56b758f5808c615ea81e660",
-        "lib/fork/susfs_guard_lkm-android16-6.12.ko": "92190c032cf06e996a380a90264969137bd7a53aae05165dc5408fec28b5165f",
-        "lib/fork/susfs_guard_lkm-android17-6.18.ko": "bc9e44fa45b7fb5a5aa09da18f8dfe7380415437cf8c467172aef4100797457c"
+        "lib/fork/susfs_guard_lkm-android12-5.10.ko": "e253b9b8749e8ff5e70a8524a698b1072104a88572f0df548a72ad9fd9d6ffb0",
+        "lib/fork/susfs_guard_lkm-android13-5.10.ko": "bdc0c4f5fbe4a6fce44dbb3079fa678512406fcc057f5203420c8bb4c789c7a8",
+        "lib/fork/susfs_guard_lkm-android13-5.15.ko": "b262a1b47a4eb669c6938019554f28068b7d9af0598408455e92d81a09302741",
+        "lib/fork/susfs_guard_lkm-android14-5.15.ko": "20245f2903d6c2e143714745b90c9d4730b6ed33d43e18dbac4ada6e2cbe970b",
+        "lib/fork/susfs_guard_lkm-android14-6.1.ko": "87c635ab023b4c48bbf96e23beeaabfcf01d17b48b147fb6a3c9f56a04d9ca53",
+        "lib/fork/susfs_guard_lkm-android15-6.6.ko": "ae12e1a4afb35f0c39b8d481adafca1e59df36f9abaf1952966c4e07e480d396",
+        "lib/fork/susfs_guard_lkm-android16-6.12.ko": "2019ff5fb5f9aa03c2f2db62a0f3bd1c2e3c265103a1540c5db69f8c9e5239ba",
+        "lib/fork/susfs_guard_lkm-android17-6.18.ko": "b13dca5f1dcf1cf06ff7e59871bb1a45c79eee15485d6f8fae27023cc3bb6970"
       },
       "qemu_scope": "历史 QEMU 记录针对旧产物，不对应本包字节，不能用来证明当前 KO 的兼容性",
       "historical_qemu_evidence": "docs/qemu-133/matrix.json",
@@ -152,10 +154,25 @@
       "cfi": "由 tools/check_cfi_sites.py 在包内字节上校验：6.1+ 需 kCFI 检查序列，5.10/5.15 需 __cfi_check",
       "layout_check": "this_module 段大小与 init/exit 偏移由 tools/check_module_layout.py 校验；android15-6.6 已与设备导出 BTF（sha256 b7d6c936…）交叉核对",
       "build_environment_note": "自建 GKI 头树编译的产物会通过 vermagic、struct module 大小等表面检查，但装到真机加载瞬间静默复位（console=ttynull、panic 不落盘）；同一份源码经 DDK 镜像构建后在本机实测可正常加载并启用全部 fork 参数。因此构建环境是产物的必要条件，不是可替换的细节。"
+    },
+    {
+      "name": "App list helper (project-owned)",
+      "files": [
+        "bin/applist.dex"
+      ],
+      "author": "1stDawn (this project)",
+      "repository": "bundled: source/applist/",
+      "license": "GPL-3.0-only",
+      "license_file": "LICENSE",
+      "modified": "self-developed; pure-reflection Java helper compiled to dex with d8 (min-api 31)",
+      "source_directory": "source/applist",
+      "assets_sha256": {
+        "bin/applist.dex": "5b781ebb41b1a6fdfec4c4269f41a310d4944bca772e1faa180921892df6d936"
+      }
     }
   ],
   "source_offer": "See NOTICE for the written offer; upstream source tarballs are published with each GitHub release referenced above, or available on request for three years.",
   "name": "LKM SUSFS管理器",
-  "published_at": "2026-11-27T17:19:51Z",
-  "note": "上游 ver2.3.0 重建（同 2.3.0-gki，符号需求 +8~9，日志串更多）；8 个 KMI 与 loader 均原样分发未修改"
+  "published_at": "2026-12-15T08:03:54Z",
+  "note": "官方 LKM（8 个 KMI）、loader 与 fork 源码基线均为上游 v2.4.0-r8；fork 为 v2.4.0-r8 + 本项目 4 个补丁，经固定 digest 的 DDK 镜像重建"
 }

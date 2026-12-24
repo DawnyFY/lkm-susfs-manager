@@ -16,6 +16,7 @@ Licensing and Third-Party Notices
     kmi.sh / uninstall.sh 等）
   · webui/ 全部源码与构建产物（Vue 3 + TypeScript，产物为 IIFE）
   · tools/ 下的脚本与门禁（Python / shell）
+  · bin/applist.dex 与 source/applist/（应用列表辅助程序，自研）
   · 本 NOTICE 与文档
 
 许可证全文：本目录 LICENSE（GNU General Public License, Version 3, 29 June 2007）
@@ -29,10 +30,12 @@ SPDX 标识：GPL-3.0-only
 文件   : lib/susfs_guard_lkm-<kmi>.ko（8 个）、bin/susfs_insmod
 作者   : inforcqb（SUSFS 原始项目 susfs4ksu 作者：simonpunk）
 仓库   : https://github.com/inforcqb/susfs4ksu-for-lkm
-Tag    : ver2.3.0
+Tag    : v2.4.0-r8
 许可证 : GNU General Public License v2.0（全文见本目录 LICENSE-GPL-2.0）
 修改   : 无。与上游 Release 资产 sha256 完全一致（见 provenance.json）
-源码   : https://github.com/inforcqb/susfs4ksu-for-lkm/tree/ver2.3.0
+源码   : https://github.com/inforcqb/susfs4ksu-for-lkm/tree/v2.4.0-r8
+
+Fork : lib/fork/susfs_guard_lkm-*.ko — 基于上游 v2.4.0-r8 源码 + 本项目补丁重建，GPL-2.0，源码见 source/upstream-lkm/
 
 **为什么不能跟随本项目改为 GPLv3**：这是内核模块，属于 Linux 内核（GPL-2.0-only）
 的衍生作品，必须与内核许可证兼容。GPLv2-only 与 GPLv3 不兼容（FSF 立场），
@@ -43,13 +46,15 @@ Tag    : ver2.3.0
 ==========================================================================
 
 文件   : bin/ksu_susfs_good
-SHA256 : 8B9FA0174AB9BC95910258F935628DFB9B551AE9B5074BA0EB1FA85E06590641
+SHA256 : CE3F111E3B1310AB87668EC989A9ABBF0C7AB424679942EBF48D8999B9B306FD
 作者   : sidex15 & simonpunk
-仓库   : https://github.com/sidex15/susfs4ksu-module
-Release: v1.5.2+_R28（versionCode 105002028），源文件 tools/ksu_susfs_arm64
+仓库   : https://github.com/sidex15/susfs4ksu-binaries
+Release: universal-binary（commit 78ad4265，2026-11-24），源文件 ksu_susfs_arm64
 许可证 : GNU Affero General Public License v3.0（全文见本目录 LICENSE-AGPL-3.0）
 修改   : 无。与上游 Release 内文件 sha256 一致
-源码   : https://github.com/sidex15/susfs4ksu-module/tree/v1.5.2%2B
+源码   : https://github.com/sidex15/susfs4ksu-binaries/tree/78ad42654cbae06a12a7b2991def2a29108388cd
+说明   : 支持 susfs v1.5.2+ 动态版本探测，含 set_sdcard_root_path / add_try_umount /
+         enable_avc_log_spoofing / set_priority_uid_filter / set_sus_path_uid_filter 等命令
 
 该组件为独立可执行程序，本项目仅原样随包分发，未修改、未与自有代码合并编链。
 

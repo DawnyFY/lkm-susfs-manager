@@ -8,38 +8,23 @@
 
 obj-m += susfs_guard_lkm.o
 
-susfs_guard_lkm-objs := bl_hide.o susfs_main.o susfs_main_data.o susfs_main_phys.o patch_memory.o symbol_resolver.o lsm_hook.o susfs_hook_engine.o susfs_hooks.o \
+susfs_guard_lkm-objs := susfs_main.o susfs_main_data.o susfs_main_phys.o patch_memory.o symbol_resolver.o lsm_hook.o susfs_hook_engine.o susfs_hooks.o \
               susfs_uname.o susfs_uname_data.o susfs_uname_policy.o susfs_uname_phys.o \
               susfs_kstat.o sus_map.o sus_path.o sus_mount.o \
               spoof_cmdline.o spoof_cmdline_data.o spoof_cmdline_policy.o spoof_cmdline_phys.o susfs_open_redirect.o susfs_enable_log.o susfs_enable_log_data.o susfs_enable_log_policy.o susfs_enable_log_phys.o \
-              susfs_avc_spoof.o susfs_avc_data.o susfs_avc_policy.o susfs_supercall.o susfs_supercall_data.o susfs_supercall_policy.o susfs_supercall_phys.o susfs_hide_syms.o \
+              susfs_avc_spoof.o susfs_avc_data.o susfs_selinux_hide.o susfs_selinux_ctx.o susfs_selinux_query.o susfs_layout_code.o susfs_layout_selinux.o susfs_priority_uid.o susfs_priority_hooks.o susfs_ksu_stub.o susfs_mount_fp.o susfs_mount_mnt.o susfs_avc_policy.o susfs_supercall.o susfs_supercall_data.o susfs_supercall_policy.o susfs_supercall_phys.o susfs_hide_syms.o \
               susfs_hide_data.o susfs_hide_policy.o susfs_hide_phys.o imports_guard.o \
               ksu_umount_gate.o ksu_umount_gate_data.o ksu_allow_gate.o ksu_allow_gate_data.o susfs_fp_hook.o susfs_opath.o susfs_opath_data.o susfs_opath_phys.o susfs_or_entry.o susfs_or_entry_data.o susfs_or_entry_phys.o \
               susfs_create_gate.o susfs_create_vfs.o susfs_create_data.o susfs_create_policy.o \
               sus_mount_identity.o sus_mount_identity_data.o sus_mount_identity_logic.o sus_mount_idmap.o sus_mount_prefix.o sus_mount_policy.o sus_mount_view.o sus_mount_ns_iter.o \
-              fsnotify_lifetime.o btf_layout.o sus_dirent.o susfs_dirent_data.o susfs_dirent_policy.o susfs_dirent_phys.o susfs_vfs_stub.o susfs_hide_stub.o susfs_lookup_stub.o
-
-# 属性区重写层总是编进来，但它在 init 时用 kallsyms 自查所需符号；缺任何一个就自我禁用。
-# 这样一份通用 .ko 在任何 5.10~6.18 上都能加载，功能按内核实际能力开关。
-susfs_guard_lkm-objs += spoof_prop.o
-# /proc 视图重写层（/proc/version、osrelease、version_signature）：同样是编译期常驻、
-# 运行时按 kallsyms 自查符号，缺符号只少一个视图。
-susfs_guard_lkm-objs += proc_view.o
+              fsnotify_lifetime.o btf_layout.o sus_dirent.o susfs_dirent_data.o susfs_dirent_policy.o susfs_dirent_phys.o susfs_vfs_stub.o susfs_hide_stub.o susfs_lookup_stub.o susfs_shutdown_stub.o susfs_avc_stub.o susfs_inode_perm_stub.o susfs_stub.o susfs_stub_selftest.o susfs_stub_debug.o
 
 susfs_guard_lkm-objs += kallrecon/lib/core.o kallrecon/lib/access.o kallrecon/lib/discover.o \
               kallrecon/lib/symbol.o kallrecon/lib/slide.o kallrecon/lib/fastboot.o \
               kallrecon/lib/hint.o kallrecon/lib/variant.o kallrecon/lib/anchor.o
 
-
-# Never KASAN-instrument this module.  The runtime helpers such changes need
-# (__asan_loadN_noabort / __asan_storeN_noabort / __kasan_check_read/write) live only
-# in a kernel built with CONFIG_KASAN and are not exported to modules, so a module
-# carrying them dies at load time with "Unknown symbol __asan_load8_noabort".
-# Measured on 5.10: the tree had CONFIG_KASAN=y, the module came out with 14
-# unresolved strong symbols, the loader reported "resolved 121/135" and refused it.
-# KCFLAGS=-fno-sanitize=kernel-address does NOT fix this (tried: symbol count and
-# module size were unchanged) because the instrumentation comes from CFLAGS_KASAN.
-# KASAN_SANITIZE is the kbuild-supported per-directory switch (scripts/Makefile.lib).
+# local fork features (rebased onto v2.4.0-r8)
+susfs_guard_lkm-objs += bl_hide.o spoof_prop.o proc_view.o
 KASAN_SANITIZE := n
 
 susfs_guard_lkm-objs += HooKern/hk.o HooKern/hk_ksym.o HooKern/hk_patch.o HooKern/hk_flush.o \

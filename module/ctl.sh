@@ -27,6 +27,7 @@ pg_status_fields() {
     _PG_COMMS=""
     if [ -f "$CONFIG/pid_guard.conf" ]; then
         while IFS='=' read -r _k _v; do
+            _v=${_v%"$_CFG_CR"}
             case "$_k" in
                 enabled) _PG_EN=$_v ;;
                 target_uids) _PG_UIDS=$_v ;;
@@ -85,7 +86,9 @@ _st_probe_signature() {
 }
 
 _st_probe_refresh() {
-    _BIN=$(select_susfs_bin_fast 2>/dev/null)
+    # 每 boot 仅跑一次并写入 .probe_cache；用 select_susfs_bin 以便旧管理器 CLI 时如实指向内置新版
+    _BIN=$(select_susfs_bin 2>/dev/null)
+    [ -n "$_BIN" ] || _BIN=$(select_susfs_bin_fast 2>/dev/null)
     _VARIANT=""
     _VERSION=""
     _BIN_OK=0
@@ -391,15 +394,15 @@ status() {
         case "$_now$_mt" in *[!0-9]*) _age=999 ;; *) [ -n "$_now" ] && [ -n "$_mt" ] && _age=$((_now - _mt)) ;; esac
     fi
     [ "$_age" -gt 60 ] && _cf_run >/dev/null 2>&1 || true
-    printf 'proc_view_requested=%s\n' "$(cfg_get proc_view 0)"
+    printf 'proc_view_requested=%s\n' "${proc_view:-0}"
     printf 'proc_view_runtime=%s\n' "$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/proc_view_status" 2>/dev/null | sed -n 's/.*enabled=\([0-9]*\).*/\1/p')"
     printf 'integrity=%s\n' "$(_cf_state)"
-    # WebUI 的隐私开关读这个字段（此前 49 个字段里没有它 → 界面永远显示"开"）
-    printf 'kernel_bl_hide_requested=%s\n' "$(cfg_get kernel_bl_hide 0)"
-    printf 'kernel_bl_hide_status=%s\n' "$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null || echo unsupported)"
-    printf 'prop_spoof_requested=%s\n' "$(cfg_get prop_spoof 0)"
-    printf 'prop_spoof_status=%s\n' "$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null || echo unsupported)"
-    printf 'anonymous_stats=%s\n' "$(cfg_get anonymous_stats 1)"
+    # WebUI 的隐私开关读这个字段（此前 49 个字段里没有它 → 界面永远显示"开"）；复用 cfg_load 结果省去 4 次文件重读
+    printf 'kernel_bl_hide_requested=%s\n' "${kernel_bl_hide:-0}"
+    printf 'kernel_bl_hide_status=%s\n' "${_st_bl:-unsupported}"
+    printf 'prop_spoof_requested=%s\n' "${prop_spoof:-0}"
+    printf 'prop_spoof_status=%s\n' "${_st_pp:-unsupported}"
+    printf 'anonymous_stats=%s\n' "${anonymous_stats:-1}"
 }
 
 # 校验 config 文件：只允许注释、空行与 KEY=VALUE；值必须是紧凑 token。
@@ -578,20 +581,28 @@ case "$1" in
         ;;
     rescan_scene)
         _cf_gate || { echo "文件与发布包不一致，拒绝执行"; exit 1; }
-        # 立即重扫 /dev 下的 Scene 痕迹目录（名字随机，按内容特征识别）
-        BIN=$(select_susfs_bin 2>/dev/null) || { echo "no ksu_susfs"; exit 1; }
+        # 立即重扫 /dev 下的 Scene 痕迹目录（名字随机，按内容特征识别）；兼容 NODE_ONLY 后端
+        BIN=$(select_susfs_bin 2>/dev/null) || BIN=""
+        if [ -z "$BIN" ] && ! susfs_node_ready; then
+            echo "no ksu_susfs"
+            exit 1
+        fi
         _rs_n=0
         for _rs_f in /dev/*/scene_mode_category; do
             [ -e "$_rs_f" ] || continue
             _rs_d=${_rs_f%/scene_mode_category}
-            if "$BIN" add_sus_path "$_rs_d" >/dev/null 2>&1; then
+            if susfs_path_node_has "$_rs_d"; then
+                echo "exists $_rs_d"
+            elif susfs_path_add "$_rs_d"; then
                 record_our_path "$_rs_d"
                 echo "hidden $_rs_d"
                 _rs_n=$((_rs_n + 1))
             else
-                echo "exists $_rs_d"
+                echo "failed $_rs_d"
             fi
-            "$BIN" add_sus_path "$_rs_f" >/dev/null 2>&1 && record_our_path "$_rs_f"
+            if ! susfs_path_node_has "$_rs_f"; then
+                susfs_path_add "$_rs_f" && record_our_path "$_rs_f"
+            fi
         done
         if [ "$_rs_n" = "0" ]; then
             echo "none"
@@ -637,7 +648,9 @@ case "$1" in
         printf 'module_version=%s\n' "$(cfg_get_prop version 2>/dev/null || sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null)"
         if [ -f "$MODDIR/kmi.sh" ]; then
             . "$MODDIR/kmi.sh"
-            printf 'kmi=%s\n' "$(select_kmi "$(real_kernel_release 2>/dev/null)" "$MODDIR" 2>/dev/null)"
+            _ds_rel=$(real_kernel_release 2>/dev/null)
+            [ -n "$_ds_rel" ] || _ds_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+            printf 'kmi=%s\n' "$(select_kmi "$_ds_rel" "$MODDIR" 2>/dev/null)"
         else
             printf 'kmi=\n'
         fi
@@ -659,9 +672,9 @@ case "$1" in
         printf 'uname_release=%s\n' "$(cat /proc/sys/kernel/osrelease 2>/dev/null)"
         printf 'spoof_uname=%s\n' "$(cfg_get spoof_uname 0)"
         printf 'spoof_uname_value=%s\n' "$(cfg_get spoof_uname_release "")"
-        # 隐藏面：sus_path 规则数、/data/adb 是否在小径表里
-        printf 'sus_path_rules=%s\n' "$(grep -cvE '^\s*(#|$)' "$CONFIG/sus_path.txt" 2>/dev/null || echo 0)"
-        if grep -qx "/data/adb" "$CONFIG/sus_path.txt" 2>/dev/null; then
+        # 隐藏面：sus_path 规则数（用 POSIX [[:space:]]，toybox grep -E 不支持 \s）、/data/adb 是否在规则表里
+        printf 'sus_path_rules=%s\n' "$(grep -cvE '^[[:space:]]*(#|$)' "$CONFIG/sus_path.txt" 2>/dev/null || echo 0)"
+        if grep -Eq '^[[:space:]]*/data/adb/*[[:space:]]*(#.*)?$' "$CONFIG/sus_path.txt" 2>/dev/null; then
             printf 'hides_data_adb=yes\n'
         else
             printf 'hides_data_adb=no\n'
@@ -686,7 +699,8 @@ case "$1" in
         list_kmis "$MODDIR"
         ;;
     loadstatus)
-        _rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+        _rel=$(real_kernel_release 2>/dev/null)
+        [ -n "$_rel" ] || _rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         echo "osrelease=$_rel"
         if susfs_kernel_ready; then
             echo "lkm=1"
@@ -791,7 +805,8 @@ case "$1" in
         [ -f "$STATE/crash_ack" ] && echo "acked=1"
         ;;
     backend_probe)
-        _rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+        _rel=$(real_kernel_release 2>/dev/null)
+        [ -n "$_rel" ] || _rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         echo "kernel=$_rel"
         if [ -f "$MODDIR/kmi.sh" ]; then
             . "$MODDIR/kmi.sh"
@@ -827,8 +842,10 @@ case "$1" in
         if [ "$_SUSFS_KIND" = "builtin" ]; then echo "backend_interface_detected=1"; else echo "backend_interface_detected=0"; fi
         _bp_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null)
         _bp_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null)
+        _bp_pg_hidden=0
+        if [ -d /sys/module/generic_pid_guard ] && hide_list_has generic_pid_guard; then _bp_pg_hidden=1; fi
         echo "abi_match=$(abi_match_state "$_SUSFS_KIND" "$([ "$_SUSFS_KIND" = lkm ] && echo 1 || echo 0)")"
-        echo "effect_verified=$(effect_verified_state "$_SUSFS_KIND" "$_PG_HIDDEN" "$_bp_bl" "$_bp_pp")"
+        echo "effect_verified=$(effect_verified_state "$_SUSFS_KIND" "$_bp_pg_hidden" "$_bp_bl" "$_bp_pp")"
         _bp_ar=$(cat "$STATE/apply_result" 2>/dev/null)
         echo "apply_result=${_bp_ar:-not_tested}"
         echo "ksyms_ksu=$(awk '$3 ~ /^__?ksu_/ {c++} END{print c+0}' /proc/kallsyms 2>/dev/null)"
@@ -1052,10 +1069,14 @@ case "$1" in
         sh "$MODDIR/apply.sh" >/dev/null 2>&1
         _sa_arc=$?
         tail -n 2 "$MODDIR/apply.log" 2>/dev/null
-        _sa_rules=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
+        _sa_rules=$(awk '/^path=/ && !/\[ours:/ {p=$1; sub(/^path=/,"",p); if (!seen[p]++) n++} END {print n+0}' /proc/susfs_path 2>/dev/null)
         case "$_sa_rules" in ''|*[!0-9]*) _sa_rules=0 ;; esac
         _sa_res=$(cat "$STATE/apply_result" 2>/dev/null)
-        printf 'rules=%s\napply_result=%s\napply_code=%s\n' "$_sa_rules" "${_sa_res:-unknown}" "$_sa_arc"
+        _sa_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null || echo unsupported)
+        _sa_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null || echo unsupported)
+        _sa_pv=$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/proc_view_status" 2>/dev/null | sed -n 's/.*enabled=\([0-9]*\).*/\1/p')
+        printf 'rules=%s\napply_result=%s\napply_code=%s\nkernel_bl_hide_status=%s\nprop_spoof_status=%s\nproc_view_runtime=%s\n' \
+            "$_sa_rules" "${_sa_res:-unknown}" "$_sa_arc" "$_sa_bl" "$_sa_pp" "$_sa_pv"
         exit "$_sa_arc"
         ;;
     set_config)
@@ -1136,8 +1157,15 @@ case "$1" in
         [ -n "$2" ] || { echo "empty bundle"; exit 1; }
         valid_b64 "$2" || { echo "invalid base64"; exit 1; }
         _raw=$(printf '%s' "$2" | base64 -d 2>/dev/null) || { echo "decode failed"; exit 1; }
-        # 必须恰好 8 段：段数不对就把规则文件写空，不能接受
-        _nsep=$(printf '%s' "$_raw" | tr -cd '|' | wc -c | tr -d ' ')
+        # 纯 shell 切分 8 段：省去 tr|wc + 8 次 cut 子进程；必须恰好 8 段（7 个 '|'）
+        _rest="$_raw"
+        _nsep=0
+        while :; do
+            case "$_rest" in
+                *'|'*) _nsep=$((_nsep + 1)); _rest=${_rest#*'|'} ;;
+                *) break ;;
+            esac
+        done
         if [ "$_nsep" != "7" ]; then
             echo "rejected: expect 8 segments, got $((_nsep + 1))"
             exit 1
@@ -1147,10 +1175,10 @@ case "$1" in
         mkdir -p "$_dir" || { echo "tmp dir failed"; exit 1; }
         _names="config.ini sus_path.txt sus_path_loop.txt hide_modules.txt skip_hide.txt sus_mount.txt try_umount.txt sus_map.txt"
         _bad=""
-        _idx=1
+        _rest="$_raw|"
         for _n in $_names; do
-            _seg=$(printf '%s' "$_raw" | cut -d'|' -f"$_idx")
-            _idx=$((_idx + 1))
+            _seg=${_rest%%'|'*}
+            _rest=${_rest#*'|'}
             # 段内长度前缀（v2）；没有前缀就按 v1 处理，兼容 1.2.8 客户端
             _expect=""
             case "$_seg" in
@@ -1162,17 +1190,27 @@ case "$1" in
                     esac
                     ;;
             esac
-            if ! printf '%s' "$_seg" | base64 -d > "$_dir/$_n" 2>/dev/null; then
-                _bad="decode $_n"
-                break
-            fi
-            # toybox 的 base64 -d 对非法输入也返回 0：非空段解出 0 字节必然有问题
-            if [ -n "$_seg" ] && [ ! -s "$_dir/$_n" ]; then
-                _bad="decode $_n (空输出)"
-                break
+            if [ -z "$_seg" ]; then
+                : > "$_dir/$_n" 2>/dev/null || { _bad="decode $_n"; break; }
+                _got=0
+            else
+                if ! printf '%s' "$_seg" | base64 -d > "$_dir/$_n" 2>/dev/null; then
+                    _bad="decode $_n"
+                    break
+                fi
+                # toybox 的 base64 -d 对非法输入也返回 0：非空段解出 0 字节必然有问题
+                if [ ! -s "$_dir/$_n" ]; then
+                    _bad="decode $_n (空输出)"
+                    break
+                fi
+                _got=""
             fi
             if [ -n "$_expect" ]; then
-                _got=$(wc -c < "$_dir/$_n" | tr -d ' ')
+                if [ -z "$_got" ]; then
+                    _got=$(wc -c < "$_dir/$_n")
+                    _got=${_got#"${_got%%[![:space:]]*}"}
+                    _got=${_got%"${_got##*[![:space:]]}"}
+                fi
                 if [ "$_got" != "$_expect" ]; then
                     _bad="decode $_n (长度不符：期望 $_expect，实际 $_got)"
                     break
@@ -1202,27 +1240,41 @@ case "$1" in
         cfg_preserve_stats "$_dir/config.ini" || { echo "stats merge failed"; exit 1; }
         _old="$CONFIG/.bundle.old.$$"
         rm -rf "$_old"; mkdir -p "$_old" 2>/dev/null || { rm -rf "$_dir"; echo "tmp dir failed"; exit 1; }
+        _existed=""
+        set --
         for _n in $_names; do
             if [ -e "$CONFIG/$_n" ]; then
-                [ -f "$CONFIG/$_n" ] && cp -p "$CONFIG/$_n" "$_old/$_n" 2>/dev/null &&
-                    cmp -s "$CONFIG/$_n" "$_old/$_n" && touch "$_old/$_n.existed" || {
-                        echo "backup failed: $_n; recovery: $_old"; rm -rf "$_dir"; exit 1;
-                    }
+                if [ ! -f "$CONFIG/$_n" ]; then
+                    echo "backup failed: $_n; recovery: $_old"; rm -rf "$_dir"; exit 1
+                fi
+                set -- "$@" "$CONFIG/$_n"
+                _existed="$_existed $_n"
             fi
         done
+        if [ "$#" -gt 0 ]; then
+            if ! cp -p "$@" "$_old/" 2>/dev/null; then
+                echo "backup failed: copy; recovery: $_old"; rm -rf "$_dir"; exit 1
+            fi
+            for _n in $_existed; do
+                [ -f "$_old/$_n" ] || { echo "backup failed: $_n; recovery: $_old"; rm -rf "$_dir"; exit 1; }
+            done
+        fi
         _moved=""
         for _n in $_names; do
             if mv -f "$_dir/$_n" "$CONFIG/$_n" 2>/dev/null; then
                 _moved="$_moved $_n"
             else
                 for _r in $_moved; do
-                    if [ -f "$_old/$_r.existed" ]; then
-                        cp -p "$_old/$_r" "$CONFIG/$_r.restore.$$" 2>/dev/null &&
-                            mv -f "$CONFIG/$_r.restore.$$" "$CONFIG/$_r" || echo "restore failed: $_r; recovery: $_old"
-                    else
-                        # 失败前新建的文件没有旧备份，回滚时要删除，不能留下半套配置
-                        rm -f "$CONFIG/$_r" 2>/dev/null
-                    fi
+                    case " $_existed " in
+                        *" $_r "*)
+                            cp -p "$_old/$_r" "$CONFIG/$_r.restore.$$" 2>/dev/null &&
+                                mv -f "$CONFIG/$_r.restore.$$" "$CONFIG/$_r" || echo "restore failed: $_r; recovery: $_old"
+                            ;;
+                        *)
+                            # 失败前新建的文件没有旧备份，回滚时要删除，不能留下半套配置
+                            rm -f "$CONFIG/$_r" 2>/dev/null
+                            ;;
+                    esac
                 done
                 rm -rf "$_dir"
                 echo "write failed: $_n; recovery: $_old"
@@ -1231,7 +1283,11 @@ case "$1" in
         done
         rm -rf "$_dir" "$_old"
         # 同步自动加载标记（load.sh 会检查 disable_autoload）
-        _al=$(grep '^auto_load=' "$CONFIG/config.ini" 2>/dev/null | tail -1 | cut -d= -f2)
+        _al=""
+        while IFS='=' read -r _ak _av; do
+            _av=${_av%"$_CFG_CR"}
+            [ "$_ak" = "auto_load" ] && _al=$_av
+        done < "$CONFIG/config.ini" 2>/dev/null
         case "$_al" in
             0) touch "$MODDIR/disable_autoload" 2>/dev/null ;;
             1) rm -f "$MODDIR/disable_autoload" 2>/dev/null ;;
@@ -1317,16 +1373,12 @@ case "$1" in
             0|1) ;;
             *) echo "bad value"; exit 1 ;;
         esac
-        if [ -f "$CONFIG/config.ini" ]; then
-            if grep -q '^auto_load=' "$CONFIG/config.ini"; then
-                sed -i "s/^auto_load=.*/auto_load=$2/" "$CONFIG/config.ini"
-            else
-                [ -n "$(tail -c1 "$CONFIG/config.ini" 2>/dev/null)" ] && printf '\n' >> "$CONFIG/config.ini"
-                printf 'auto_load=%s\n' "$2" >> "$CONFIG/config.ini"
-            fi
-        else
-            printf 'auto_load=%s\n' "$2" > "$CONFIG/config.ini"
-        fi
+        lock_acquire "$STATE/apply.lock" 180 200 || { echo "apply busy"; exit 1; }
+        trap 'lock_release "$STATE/apply.lock"' EXIT
+        mkdir -p "$CONFIG" 2>/dev/null
+        cfg_ensure
+        [ -f "$CONFIG/config.ini" ] || : > "$CONFIG/config.ini"
+        cfg_stage_key "$CONFIG/config.ini" auto_load "$2" || { echo "write failed"; exit 1; }
         if [ "$2" = "1" ]; then
             rm -f "$MODDIR/disable_autoload"
         else
@@ -1375,8 +1427,10 @@ case "$1" in
         fi
         ;;
     reset_defaults)
-        # 这是「毁灭性」操作：先把现有 8 个文件备份到 config.bak.<时间戳>/，
+        # 这是「毁灭性」操作：持 apply.lock 并先把现有 8 个文件备份到 config.bak.<时间戳>/，
         # 每步写入都检查返回值，任何一步失败就报 failed 并保留备份（audit M2）
+        lock_acquire "$STATE/apply.lock" 180 200 || { echo "apply busy"; exit 1; }
+        trap 'lock_release "$STATE/apply.lock"' EXIT
         _rd_stamp=$(date +%Y%m%d-%H%M%S 2>/dev/null)
         case "$_rd_stamp" in ''|*[!0-9-]*) _rd_stamp=manual ;; esac
         # 同一秒内连续 reset 不能互相覆盖（audit-legacy2 MIN-6）
@@ -1429,7 +1483,7 @@ EOF
 auto_load=1
 hide_sus_mnts=1
 anonymous_stats=__KEEP_STATS__
-avc_spoof=1
+avc_spoof=0
 replace_rules=0
 hide_ksu_loop=0
 hide_revanced=0
@@ -1447,9 +1501,18 @@ force_kmi=
 manager_name=
 hide_vendor_sepolicy=0
 vold_isolation=0
+watchdog_minutes=0
+susfs_log=0
 spoof_uname=0
 spoof_uname_release=
 spoof_uname_version=
+coexist_force_load=0
+proc_view=0
+kernel_bl_hide=0
+prop_spoof=0
+use_fork_lkm=0
+priority_uid_filter=
+hidden_apps=
 EOF
         _rd_write "$CONFIG/sus_path.txt" <<'EOF' || _rd_ok=0
 # 每行一个要隐藏的路径，支持以 # 开头的注释
@@ -1465,7 +1528,7 @@ EOF
 # 适合会被删除后重建的路径；静态路径请继续放 sus_path.txt
 EOF
         _rd_write "$CONFIG/sus_mount.txt" <<'EOF' || _rd_ok=0
-# 每行一个挂载点，调用 ksu_susfs add_sus_mount
+# 每行一个挂载前缀，写入 /proc/susfs_hide_mounts（前缀匹配，如 /data/adb/）
 EOF
         _rd_write "$CONFIG/try_umount.txt" <<'EOF' || _rd_ok=0
 # 每行一个路径，调用 ksu_susfs add_try_umount <path> 1
@@ -1481,8 +1544,8 @@ EOF
             exit 1
         fi
         rm -f "$MODDIR/disable_autoload"
-        # 备份只留最近 3 份，避免设备上堆一长串 config.bak.*
-        ls -1d "$MODDIR"/config.bak.* 2>/dev/null | sort | head -n -3 | while IFS= read -r _rb; do
+        # 备份只留最近 3 份，避免设备上堆一长串 config.bak.*（toybox head 不支持 -n -3，改用 awk）
+        ls -1d "$MODDIR"/config.bak.* 2>/dev/null | sort | awk '{a[NR]=$0} END{for(i=1;i<=NR-3;i++) print a[i]}' | while IFS= read -r _rb; do
             rm -rf "$_rb" 2>/dev/null
         done
         echo "reset"

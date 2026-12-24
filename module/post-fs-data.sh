@@ -29,7 +29,8 @@ fi
 mark_boot_guard "$(cat /proc/sys/kernel/osrelease 2>/dev/null)"
 
 if command -v timeout >/dev/null 2>&1; then
-    timeout 30 /system/bin/sh "$MODDIR/load.sh"
+    # load.sh 内部 susfs_insmod -p 超时为 60s，外层给 75s 避免首次探测被提前截断
+    timeout -k 3 75 /system/bin/sh "$MODDIR/load.sh"
 else
     /system/bin/sh "$MODDIR/load.sh"
 fi

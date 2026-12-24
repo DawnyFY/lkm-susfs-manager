@@ -18,6 +18,8 @@ echo "[i] root: $(root_family)"
 set_description() {
     prop="$MODDIR/module.prop"
     [ -f "$prop" ] || return 0
+    # 已经是相同描述就不再重刷 flash
+    grep -Fqx "description=$1" "$prop" 2>/dev/null && return 0
     _tmp="$prop.tmp"
     # 用 awk 写入，避免描述里的 # & 等字符破坏 sed 表达式
     awk -v d="$1" '
@@ -96,8 +98,13 @@ hide_ksu_loop=${hide_ksu_loop:-0}
 use_fork_lkm=${use_fork_lkm:-0}
 fake_cmdline=${fake_cmdline:-0}
 fake_cmdline_value=${fake_cmdline_value:-}
+priority_uid_filter=${priority_uid_filter:-}
+hidden_apps=${hidden_apps:-}
 force_kmi=${force_kmi:-}
 hide_gapps=${hide_gapps:-0}
+
+# 完整性校验先做：快速路径和其他早退都不能绕过它
+_cf_run 2>&1 || { echo "[!] 文件被修改，拒绝应用规则"; _set_apply_result failed; exit 1; }
 
 # 0. 快速路径：配置与内核侧规则都没变就跳过整轮重建。
 #    实测 apply 约 1.7 s（16 条规则逐条下发），而「保存并应用」大多只是改一两个开关，
@@ -107,7 +114,7 @@ hide_gapps=${hide_gapps:-0}
 #      b) SUSFS 内核接口仍在（/proc/susfs_path 或 LKM 目录）；
 #      c) 内核侧当前规则数 >= 上次记录值（防止有人手动 clear/rmmod 后我们误判无事可做）。
 #    replace_rules=2（整表清空）会主动改写内核，故该模式下永不跳过。
-_ap_digest=$( { cat "$CONFIG/config.ini" "$CONFIG/sus_path.txt" "$CONFIG/sus_path_loop.txt" \
+_ap_digest=$( { cat "$CONFIG/config.ini" "$CONFIG/prop_spoof.conf" "$CONFIG/pid_guard.conf" "$CONFIG/sus_path.txt" "$CONFIG/sus_path_loop.txt" \
                      "$CONFIG/hide_modules.txt" "$CONFIG/skip_hide.txt" "$CONFIG/sus_mount.txt" \
                      "$CONFIG/try_umount.txt" "$CONFIG/sus_map.txt" 2>/dev/null; } \
                 | cksum 2>/dev/null | awk '{print $1"-"$2}')
@@ -116,26 +123,46 @@ _ap_rule_prev=$(cat "$STATE/.apply_rules" 2>/dev/null)
 case "$_ap_rule_prev" in ''|*[!0-9]*) _ap_rule_prev=0 ;; esac
 _ap_now=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
 case "$_ap_now" in ''|*[!0-9]*) _ap_now=0 ;; esac
-# 功能级 LKM 参数（proc_view / kernel_bl_hide / prop_spoof）不在文件指纹里，且 insmod 后会被复位：
-# 只要有一个开着，就不能走快速路径，否则重启后开关静默失效（审计 H2）。
+_ap_boot_now=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+_ap_boot_prev=$(cat "$STATE/.apply_boot" 2>/dev/null)
+# 功能级 LKM 参数（proc_view / kernel_bl_hide / prop_spoof / priority_uid_filter / hidden_apps）
+# 在重启/重载 LKM 后会被复位，所以跨 boot 不能走快速路径（审计 H2）；
+# 但在同一次 boot 内（且 load.sh 没重新 insmod）内核参数仍在位，未改动配置时可安全走快速路径。
 _ap_feat_req=0
-if [ "${proc_view:-0}" = "1" ] || [ "${kernel_bl_hide:-0}" = "1" ] || [ "${prop_spoof:-0}" = "1" ]; then
-    _ap_feat_req=1
+if [ -z "$_ap_boot_now" ] || [ "$_ap_boot_now" != "$_ap_boot_prev" ]; then
+    if [ "${proc_view:-0}" = "1" ] || [ "${kernel_bl_hide:-0}" = "1" ] || [ "${prop_spoof:-0}" = "1" ] || [ -n "${priority_uid_filter:-}" ] || [ -n "${hidden_apps:-}" ]; then
+        _ap_feat_req=1
+    fi
 fi
 if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules:-0}" != "2" ] \
    && [ "$_ap_feat_req" = "0" ] && lkm_present && [ "$_ap_now" -ge "$_ap_rule_prev" ]; then
     echo "[i] 配置未变、内核规则仍在（$_ap_now 条），跳过重复下发"
-    backup_config
+    # 配置未变且已有备份时不再重复做 20 次文件拷贝（省 ~760ms）
+    [ -f "$STATE/config_backup/config.ini" ] || backup_config
     touch_marker
     # KMI / VERSION 在完整路径里是 293-309 行才算出来的，这里必须用上次持久化的值，
     # 直接用 $KMI 会是空的（1.3.4 首版回归：pid_guard 收到空 KMI、描述没被改写）。
     _fp_kmi=$(cat "$STATE/.kmi" 2>/dev/null); _fp_kmi=${_fp_kmi:-unknown}
     _fp_ver=$(cat "$STATE/.version" 2>/dev/null); _fp_ver=${_fp_ver:-unknown}
-    sh "$MODDIR/pid_guard.sh" "$_fp_kmi" >/dev/null 2>&1 || true
+    # PID 隐藏配置未变且内核加载态已一致时，无需每次重复扫描 /proc（省 ~1s）
+    _fp_pg_en=0
+    if [ -f "$CONFIG/pid_guard.conf" ]; then
+        while IFS='=' read -r _pk _pv; do
+            _pv=${_pv%"$_CFG_CR"}
+            [ "$_pk" = "enabled" ] && _fp_pg_en=$_pv
+        done < "$CONFIG/pid_guard.conf"
+    fi
+    _fp_pg_loaded=0
+    [ -d /sys/module/generic_pid_guard ] && _fp_pg_loaded=1
+    if [ "$_fp_pg_en" = "1" ] && [ "$_fp_pg_loaded" = "0" ]; then
+        sh "$MODDIR/pid_guard.sh" "$_fp_kmi" >/dev/null 2>&1 || true
+    elif [ "$_fp_pg_en" != "1" ] && [ "$_fp_pg_loaded" = "1" ]; then
+        sh "$MODDIR/pid_guard.sh" "$_fp_kmi" >/dev/null 2>&1 || true
+    fi
     # 关键：load.sh 在「LKM 已就绪、跳过加载」时会把模块描述写成「… 等待应用规则」，
     # 管理器里就一直是"待应用"。这里必须把描述改写回"运行中"，否则用户点完首页的
     # 「加载并应用」还是看到待应用（issue #13）。
-    _fp_rules=$(grep '^path=' /proc/susfs_path 2>/dev/null | grep -v '\[ours:' | sed 's/^path=//' | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
+    _fp_rules=$(awk '/^path=/ && !/\[ours:/ {p=$1; sub(/^path=/,"",p); if (!seen[p]++) n++} END {print n+0}' /proc/susfs_path 2>/dev/null)
     case "$_fp_rules" in ''|*[!0-9]*) _fp_rules=0 ;; esac
     set_description "✅ 运行中 | $_fp_rules 条规则 | $_fp_kmi | $_fp_ver"
     _set_apply_result success
@@ -150,9 +177,6 @@ skip_detection_paths=${skip_detection_paths:-1}
 skip_legit_mounts=${skip_legit_mounts:-1}
 hide_vendor_sepolicy=${hide_vendor_sepolicy:-0}
 vold_isolation=${vold_isolation:-0}
-
-# 完整性校验先做：后面的早退不能绕过它
-_cf_run 2>&1 || { echo "[!] 文件被修改，拒绝应用规则"; _set_apply_result failed; exit 1; }
 
 # 自动路径：已处于暂停状态时直接跳过（保留守卫/暂停标记，避免被调用方误清）
 if [ "${AUTOLOAD:-0}" = "1" ] && [ -f "$STATE/autoload_paused" ] && ! susfs_kernel_ready; then
@@ -303,8 +327,7 @@ fi
 USING_BACKUP_BIN=0
 case "$BIN" in */ksu_susfs_good) USING_BACKUP_BIN=1 ;; esac
 if [ "$USING_BACKUP_BIN" = "1" ]; then
-    echo "[!] 正在使用模块备份的 ksu_susfs（管理器自带的无法通信）"
-    echo "[i] 备份二进制可能较旧：下面若出现「不支持 / 设置失败」，先重装模块或更新管理器，再判断是否内核问题"
+    echo "[i] 正在使用模块内置 ksu_susfs（管理器未提供、无法通信或自带版本较旧）"
 fi
 if [ "$NODE_ONLY" = "1" ]; then
     VERSION="node-only"
@@ -338,8 +361,8 @@ if [ -d /sdcard/Android/data ]; then
     if [ "$_sd_rc" = "0" ] && [ "$_ad_rc" = "0" ]; then
         echo "[i] sdcard 根路径已设置"
     else
-        if [ "${USING_BACKUP_BIN:-0}" = "1" ]; then
-            echo "[i] sdcard 根路径设置失败：当前用的是模块备份的旧 ksu_susfs，缺该命令（需 susfs v1.5.8+ 的二进制）；不是内核问题"
+        if [ "$NODE_ONLY" != "1" ] && ! susfs_bin_is_modern "$BIN"; then
+            echo "[i] sdcard 根路径设置失败：当前 ksu_susfs 较旧，缺该命令（需 susfs v1.5.8+ 的二进制）；不是内核问题"
         else
             echo "[i] 内核不支持 sdcard 根路径设置（需 susfs v1.5.8+），跳过"
         fi
@@ -476,8 +499,11 @@ if [ "$replace_rules" = "1" ] || [ "$replace_rules" = "2" ]; then
     rm -f "$STATE/sus_path_loop_added" "$STATE/sus_path_loop_added.boot" 2>/dev/null
 fi
 if [ -f "$CONFIG/sus_path.txt" ]; then
+    _sp_retry_file="$STATE/.sus_path_retry.$$"
+    : > "$_sp_retry_file" 2>/dev/null
     while IFS= read -r _line || [ -n "$_line" ]; do
         path=$(clean_entry "$_line")
+        path=$(susfs_norm_path "$path")
         [ -n "$path" ] || continue
         case "$path" in
             /*) ;;
@@ -491,15 +517,16 @@ if [ -f "$CONFIG/sus_path.txt" ]; then
         # 陈旧 inode 检测：目录被删除重建后，/proc/susfs_path 里那行还在但 dev/ino 已失效。
         # 只判「行是否存在」会让它永远显示「已存在」、永不重加（loop 规则早已按 dev/ino 判，
         # 普通规则此前没有，这里补齐）。路径当前不存在时保留旧规则，交给 sus_path_loop 处理。
-        _sp_line=$(grep -F "path=$path " /proc/susfs_path 2>/dev/null | head -n 1)
+        _sp_line=$(susfs_path_node_line "$path" 2>/dev/null | head -n 1)
         _sp_present=0
         if [ -n "$_sp_line" ]; then
             _sp_present=1
             case "$_sp_line" in
                 *pending*) : ;;
+                *" ino=0 "*) : ;;  # FUSE/无真实 inode 的规则不判陈旧，避免每次 apply 撤旧重加
                 *dev=*ino=*)
                     if [ -e "$path" ]; then
-                        _sp_ino=$(stat -c %i "$path" 2>/dev/null)
+                        _sp_ino=$(stat -L -c %i "$path" 2>/dev/null || stat -c %i "$path" 2>/dev/null)
                         # 只比 ino：SUSFS 输出的 dev 是 major<<20|minor，与 stat -c %d 的原始
                         # st_dev 编码不同，比 dev 会永远不相等、导致每次 apply 撤旧重加
                         case "$_sp_line" in
@@ -546,10 +573,24 @@ if [ -f "$CONFIG/sus_path.txt" ]; then
             record_our_path "$path"
             echo "[+] sus_path $path"
         else
-            echo "[=] sus_path $path (失败)"
-            _rule_fails=$((_rule_fails + 1))
+            # 符号链接/别名目标可能排在配置后面（如 /data/adb/ksu/susfs4ksu -> /data/adb/susfs4ksu）
+            # 先挂起，等本轮全部路径处理完再看别名规则是否已经生效
+            printf '%s\n' "$path" >> "$_sp_retry_file" 2>/dev/null
         fi
     done < "$CONFIG/sus_path.txt"
+    if [ -s "$_sp_retry_file" ]; then
+        while IFS= read -r _sp_rp || [ -n "$_sp_rp" ]; do
+            [ -n "$_sp_rp" ] || continue
+            if susfs_path_node_has "$_sp_rp"; then
+                record_our_path "$_sp_rp"
+                echo "[+] sus_path $_sp_rp（别名规则已生效）"
+            else
+                echo "[=] sus_path $_sp_rp (失败)"
+                _rule_fails=$((_rule_fails + 1))
+            fi
+        done < "$_sp_retry_file"
+    fi
+    rm -f "$_sp_retry_file" 2>/dev/null
 fi
 
 # 5a. sus_path_loop：延迟解析规则，不在用户态跑常驻循环。
@@ -568,6 +609,7 @@ if [ -f "$CONFIG/sus_path_loop.txt" ]; then
     : > "$_spl_cfg_tmp" 2>/dev/null
     while IFS= read -r _line || [ -n "$_line" ]; do
         path=$(clean_entry "$_line")
+        path=$(susfs_norm_path "$path")
         [ -n "$path" ] || continue
         case "$path" in
             /*) ;;
@@ -578,7 +620,7 @@ if [ -f "$CONFIG/sus_path_loop.txt" ]; then
             continue
         fi
         printf '%s\n' "$path" >> "$_spl_cfg_tmp" 2>/dev/null
-        _spl_line=$(grep -F "path=$path " /proc/susfs_path 2>/dev/null | head -n 1)
+        _spl_line=$(susfs_path_node_line "$path" 2>/dev/null | head -n 1)
         _spl_should_add=1
         _spl_state=missing
         if [ -n "$_spl_line" ]; then
@@ -593,9 +635,14 @@ if [ -f "$CONFIG/sus_path_loop.txt" ]; then
                     _spl_should_add=0
                 fi
             elif [ -e "$path" ]; then
-                _spl_ino=$(stat -c %i "$path" 2>/dev/null)
                 case "$_spl_line" in
-                    *" ino=$_spl_ino "*) _spl_should_add=0 ;;
+                    *" ino=0 "*) _spl_should_add=0 ;;
+                    *)
+                        _spl_ino=$(stat -L -c %i "$path" 2>/dev/null || stat -c %i "$path" 2>/dev/null)
+                        case "$_spl_line" in
+                            *" ino=$_spl_ino "*) _spl_should_add=0 ;;
+                        esac
+                        ;;
                 esac
             else
                 _spl_should_add=0
@@ -617,40 +664,52 @@ if [ -f "$CONFIG/sus_path_loop.txt" ]; then
             grep -Fvx -- "$path" "$_spl_ledger" > "$_spl_tmp" 2>/dev/null
             mv -f "$_spl_tmp" "$_spl_ledger" 2>/dev/null
         fi
-        if "$BIN" add_sus_path_loop "$path" >/dev/null 2>&1; then
-            _spl_after=$(grep -F "path=$path " /proc/susfs_path 2>/dev/null | head -n 1)
-            if [ -z "$_spl_after" ]; then
-                echo "[!] sus_path_loop $path 命令返回成功但内核未注册"
-                _rule_fails=$((_rule_fails + 1))
-                continue
-            fi
-            printf '%s\n' "$path" >> "$_spl_ledger" 2>/dev/null
-            record_our_path "$path"
-            case "$_spl_after" in
-                *pending*) echo "[~] sus_path_loop $path (已注册，等待路径出现)" ;;
-                *) echo "[+] sus_path_loop $path" ;;
-            esac
-        elif susfs_path_loop_node_add "$path"; then
-            # 1.3.3：节点自带 add_loop（fork 补丁 P1）—— 真正的 loop 语义，
+        _spl_after=""
+        _spl_via=""
+        if [ "$NODE_ONLY" != "1" ] && [ -n "${BIN:-}" ] && [ -x "${BIN:-}" ] && "$BIN" add_sus_path_loop "$path" >/dev/null 2>&1; then
+            _spl_after=$(susfs_path_node_line "$path" 2>/dev/null | head -n 1)
+            [ -n "$_spl_after" ] && _spl_via=cli
+        fi
+        if [ -z "$_spl_via" ] && susfs_path_loop_node_add "$path"; then
+            # 节点自带 add_loop（fork 补丁 P1）—— 真正的 loop 语义，
             # 路径不存在时由内核 pending 重试，不依赖 ksu_susfs
+            _spl_after=$(susfs_path_node_line "$path" 2>/dev/null | head -n 1)
+            _spl_via=node
+        fi
+        if [ -z "$_spl_via" ] && [ -e "$path" ] && susfs_path_add "$path"; then
+            # 旧 LKM/旧 ksu_susfs 可能对 add_sus_path_loop 返回成功但实际未注册；
+            # 路径已存在时退化成普通 sus_path，至少保证隐藏生效
+            _spl_via=normal
+        fi
+        if [ -n "$_spl_via" ]; then
             printf '%s\n' "$path" >> "$_spl_ledger" 2>/dev/null
             record_our_path "$path"
-            echo "[+] sus_path_loop $path（经 /proc/susfs_path add_loop）"
+            case "$_spl_via" in
+                cli)
+                    case "$_spl_after" in
+                        *pending*) echo "[~] sus_path_loop $path (已注册，等待路径出现)" ;;
+                        *) echo "[+] sus_path_loop $path" ;;
+                    esac
+                    ;;
+                node) echo "[+] sus_path_loop $path（经 /proc/susfs_path add_loop）" ;;
+                normal)
+                    if [ "$NODE_ONLY" = "1" ]; then
+                        echo "[i] sus_path_loop $path（节点后端无 loop 接口，已按普通 sus_path 下发）"
+                    else
+                        echo "[+] sus_path_loop $path（loop 未注册，已按普通 sus_path 下发）"
+                    fi
+                    ;;
+            esac
         else
-            # 节点也不支持时：路径已存在就退化成普通 sus_path，
-            # 有限退让，不是常驻循环 —— 至少不会让整条规则白配
-            if [ "$NODE_ONLY" = "1" ] && [ -e "$path" ] && susfs_path_add "$path"; then
-                echo "[i] sus_path_loop $path（节点后端无 loop 接口，已按普通 sus_path 下发）"
-            else
-                echo "[!] sus_path_loop $path 失败（内核/ksu_susfs 可能不支持 add_sus_path_loop）"
-                _rule_fails=$((_rule_fails + 1))
-            fi
+            echo "[!] sus_path_loop $path 失败（内核/ksu_susfs 可能不支持 add_sus_path_loop）"
+            _rule_fails=$((_rule_fails + 1))
         fi
     done < "$CONFIG/sus_path_loop.txt"
     # 配置里删掉的 loop 行：用 /proc 的 del 逐条撤销，不能等重启
     if [ -s "$_spl_ledger" ]; then
         while IFS= read -r _spl_old || [ -n "$_spl_old" ]; do
             [ -n "$_spl_old" ] || continue
+            _spl_old=$(susfs_norm_path "$_spl_old")
             grep -Fqx -- "$_spl_old" "$_spl_cfg_tmp" 2>/dev/null && continue
             if susfs_path_del "$_spl_old"; then
                 unrecord_our_path "$_spl_old"
@@ -667,9 +726,122 @@ if [ -f "$CONFIG/sus_path_loop.txt" ]; then
     rm -f "$_spl_cfg_tmp" 2>/dev/null
 fi
 
+# 5a2. 隐藏应用列表：隐藏所选应用在共享存储下的 Android/data、obb、media 目录
+# 解决 HMA 仅在 PackageManager 层隐藏包名、检测器仍可经由共享存储目录（SHARED_USER_GID）反查包名的问题。
+if [ -n "${hidden_apps:-}" ] || [ -s "$STATE/hidden_apps_paths.txt" ]; then
+    _had_state="$STATE/hidden_apps_paths.txt"
+    _had_new="$STATE/hidden_apps_paths.txt.new.$$"
+    : > "$_had_new" 2>/dev/null
+    _had_pkgs=""; _had_bad=""
+    _had_oldifs=$IFS
+    set -f
+    IFS=','
+    for _had_tok in $hidden_apps; do
+        IFS=$_had_oldifs
+        _had_tok=$(printf '%s' "$_had_tok" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        [ -n "$_had_tok" ] || { IFS=','; continue; }
+        case "$_had_tok" in
+            *[!A-Za-z0-9_.-]*|.*|*..*|*.) _had_bad=$_had_tok; break ;;
+        esac
+        if [ "${#_had_tok}" -gt 255 ]; then _had_bad=$_had_tok; break; fi
+        case ",$_had_pkgs," in *",$_had_tok,"*) IFS=','; continue ;; esac
+        if [ -n "$_had_pkgs" ]; then _had_pkgs="$_had_pkgs,$_had_tok"; else _had_pkgs="$_had_tok"; fi
+        IFS=','
+    done
+    set +f
+    IFS=$_had_oldifs
+    if [ -n "$_had_bad" ]; then
+        echo "[!] hidden_apps 含非法包名: $_had_bad（跳过本次列表更新，保留原有规则）"
+        _rule_fails=$((_rule_fails + 1))
+        rm -f "$_had_new" 2>/dev/null
+        # replace_rules=1/2 前文已清掉 our_paths（含原 hidden_apps 规则），需补回以真正保留原有规则
+        if [ "${replace_rules:-0}" = "1" ] || [ "${replace_rules:-0}" = "2" ]; then
+            if [ -s "$_had_state" ]; then
+                while IFS= read -r _had_keep || [ -n "$_had_keep" ]; do
+                    _had_keep=$(susfs_norm_path "$_had_keep")
+                    [ -n "$_had_keep" ] && [ -e "$_had_keep" ] || continue
+                    susfs_path_node_has "$_had_keep" && continue
+                    if susfs_path_add "$_had_keep"; then
+                        record_our_path "$_had_keep"
+                    fi
+                done < "$_had_state"
+            fi
+        fi
+    else
+    _had_user_has() {
+        _huh_t=$(susfs_norm_path "$1")
+        for _huh_f in "$CONFIG/sus_path.txt" "$CONFIG/sus_path_loop.txt"; do
+            [ -f "$_huh_f" ] || continue
+            while IFS= read -r _huh_l || [ -n "$_huh_l" ]; do
+                _huh_p=$(susfs_norm_path "$(clean_entry "$_huh_l")")
+                [ "$_huh_p" = "$_huh_t" ] && return 0
+            done < "$_huh_f"
+        done
+        return 1
+    }
+    _had_added=0; _had_kept=0; _had_missing=0
+    if [ -n "$_had_pkgs" ]; then
+        _had_oldifs=$IFS; IFS=','
+        for _had_pkg in $_had_pkgs; do
+            IFS=$_had_oldifs
+            for _had_dir in /sdcard/Android/data /sdcard/Android/obb /sdcard/Android/media /data/media/0/Android/data /data/media/0/Android/obb /data/media/0/Android/media; do
+                _had_p="$_had_dir/$_had_pkg"
+                if [ ! -e "$_had_p" ]; then
+                    _had_missing=$((_had_missing + 1))
+                    continue
+                fi
+                if susfs_path_node_has "$_had_p"; then
+                    if grep -Fqx -- "$_had_p" "$_had_state" 2>/dev/null; then
+                        printf '%s\n' "$_had_p" >> "$_had_new" 2>/dev/null
+                    fi
+                    _had_kept=$((_had_kept + 1))
+                    continue
+                fi
+                if is_ephemeral_path "$_had_p" || is_app_install_dir "$_had_p"; then
+                    continue
+                fi
+                if susfs_path_add "$_had_p"; then
+                    record_our_path "$_had_p"
+                    printf '%s\n' "$_had_p" >> "$_had_new" 2>/dev/null
+                    _had_added=$((_had_added + 1))
+                    echo "[+] hidden_app_data $_had_p"
+                else
+                    echo "[!] hidden_app_data $_had_p 添加失败"
+                    _rule_fails=$((_rule_fails + 1))
+                fi
+            done
+            IFS=','
+        done
+        IFS=$_had_oldifs
+    fi
+    if [ -s "$_had_state" ]; then
+        while IFS= read -r _had_old || [ -n "$_had_old" ]; do
+            [ -n "$_had_old" ] || continue
+            grep -Fqx -- "$_had_old" "$_had_new" 2>/dev/null && continue
+            if _had_user_has "$_had_old"; then
+                continue
+            fi
+            if susfs_path_node_has "$_had_old"; then
+                if susfs_path_del "$_had_old"; then
+                    unrecord_our_path "$_had_old"
+                    echo "[i] hidden_app_data $_had_old (已移除)"
+                else
+                    echo "[!] hidden_app_data $_had_old 移除失败"
+                    _rule_fails=$((_rule_fails + 1))
+                fi
+            fi
+        done < "$_had_state"
+    fi
+    mv -f "$_had_new" "$_had_state" 2>/dev/null
+    if [ -n "$_had_pkgs" ]; then
+        echo "[i] hidden_apps: ${_had_added} 个目录新隐藏，${_had_kept} 个已存在，${_had_missing} 个目录暂不存在"
+    fi
+    fi
+fi
+
 # 5b. 扩展隐藏开关（只隐藏实际存在的路径，默认全关）
 add_sus_path_safe() {
-    _p=$1
+    _p=$(susfs_norm_path "$1")
     [ -n "$_p" ] || return 0
     if is_ephemeral_path "$_p"; then
         echo "[i] sus_path $_p (虚拟/临时路径，跳过)"
@@ -680,7 +852,7 @@ add_sus_path_safe() {
         _skip_revert "$_p"
         return 0
     fi
-    if grep -F -q "path=$_p " /proc/susfs_path 2>/dev/null; then
+    if susfs_path_node_has "$_p"; then
         echo "[=] sus_path $_p (已存在)"
     elif susfs_path_add "$_p"; then
         record_our_path "$_p"
@@ -764,8 +936,11 @@ case "$_ap_ps" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$(
 # /proc/version + osrelease 视图重写（fork LKM 的 proc_view 层）
 _ap_pv=0; apply_proc_view || _ap_pv=$?
 case "$_ap_pv" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
+# 应用 UID 检测阻断（priority_uid_filter；官方与 fork r8 LKM 都支持 /proc/susfs_priority_uid）
+_ap_pu=0; apply_priority_uid_filter || _ap_pu=$?
+case "$_ap_pu" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 if [ "$_feat_unsup" -gt 0 ] 2>/dev/null; then
-    echo "[i] 有 $_feat_unsup 项功能在当前 LKM 上不可用（需 fork LKM），已跳过；不计入失败"
+    echo "[i] 有 $_feat_unsup 项功能在当前 LKM 上不可用（当前 LKM 不支持该功能），已跳过；不计入失败"
 fi
 
 # 6. sus_mount
@@ -839,8 +1014,8 @@ fi
 # 7. try_umount
 if [ -f "$CONFIG/try_umount.txt" ]; then
     if ! cap_ok try_umount; then
-        if [ "${USING_BACKUP_BIN:-0}" = "1" ]; then
-            echo "[i] try_umount 不可用：当前用的是模块备份的旧 ksu_susfs，可能缺该命令"
+        if [ "$NODE_ONLY" != "1" ] && ! susfs_bin_is_modern "$BIN"; then
+            echo "[i] try_umount 不可用：当前 ksu_susfs 较旧，可能缺该命令"
         else
             echo "[i] 本内核未实现 try_umount 命令，跳过"
         fi
@@ -1111,12 +1286,13 @@ fi
 printf '%s\n' "$KMI" > "$STATE/.kmi" 2>/dev/null
 printf '%s\n' "${VERSION:-unknown}" > "$STATE/.version" 2>/dev/null
 
-# 记录本次成功 apply 的指纹与内核侧规则数：下次同样输入时走快速路径
+# 记录本次成功 apply 的指纹、boot_id 与内核侧规则数：同 boot 下同样输入走快速路径
 if [ -n "$_ap_digest" ]; then
     printf '%s\n' "$_ap_digest" > "$STATE/.apply_digest" 2>/dev/null
     _ap_now_end=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
     case "$_ap_now_end" in ''|*[!0-9]*) _ap_now_end=0 ;; esac
     printf '%s\n' "$_ap_now_end" > "$STATE/.apply_rules" 2>/dev/null
+    [ -n "$_ap_boot_now" ] && printf '%s\n' "$_ap_boot_now" > "$STATE/.apply_boot" 2>/dev/null
 fi
 _set_apply_result success
 echo "=== apply ok ==="

@@ -8,7 +8,7 @@ fail=0
 chk() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 expect=[$3] got=[$2]"; fail=1; fi; }
 
 chk "有 susfs_path_loop_node_add" "$(grep -c "^susfs_path_loop_node_add()" "$REPO/common.sh")" "1"
-chk "apply 优先用节点 add_loop" "$(grep -c "elif susfs_path_loop_node_add" "$REPO/apply.sh")" "1"
+chk "apply 接入节点 add_loop" "$(grep -c 'susfs_path_loop_node_add "$path"' "$REPO/apply.sh")" "1"
 chk "补丁文件存在" "$([ -f "$REPO/../source/upstream-lkm/patches/0001-proc-add-loop.patch" ] && echo yes || echo no)" "yes"
 
 # 行为：假节点文件捕获写入内容，并用内核渲染格式回读

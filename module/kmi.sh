@@ -80,6 +80,7 @@ select_kmi() {
 # 当自动匹配失败时，猜一个最可能的候选并打印出来（仅供提示，不做加载决策）
 suggest_kmi() {
   rel="$1"
+  _sk_dir=${2:-${MODDIR:-.}}
   _sdk=$(getprop ro.build.version.sdk 2>/dev/null)
   case "$_sdk" in ''|*[!0-9]*) _sdk=0 ;; esac
   _best=""
@@ -90,7 +91,7 @@ suggest_kmi() {
     case "$rel" in "$_kver".*) ;; *) continue ;; esac
     _p="${rel#"$_kver".}"; _p="${_p%%-*}"
     case "$_p" in ''|*[!0-9]*) continue ;; esac
-    [ -s "$2/lib/susfs_guard_lkm-$_kmi.ko" ] || continue
+    [ -s "$_sk_dir/lib/susfs_guard_lkm-$_kmi.ko" ] || continue
     case "${_kmi%-*}" in
       android12) _api=31 ;;
       android13) _api=33 ;;
@@ -102,7 +103,7 @@ suggest_kmi() {
     esac
     [ "$_api" -le "$_sdk" ] || continue
     if [ "$_api" -gt "$_best_api" ]; then _best=$_kmi; _best_api=$_api; fi
-  done < "$2/kmis"
+  done < "$_sk_dir/kmis"
   [ -n "$_best" ] || return 1
   echo "$_best"; return 0
 }

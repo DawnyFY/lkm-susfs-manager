@@ -895,8 +895,9 @@ static unsigned long *hk_pte_of(unsigned long addr)
  * a short function cannot survive, so the window is judged before anything is
  * written and the caller is told to take the breakpoint route instead
  */
-static int hk_inline_short(const u32 *win, unsigned int words)
+static int hk_inline_short(const u32 *win, unsigned int words, unsigned long addr)
 {
+	unsigned long fentry = hk_resolve("__fentry__");
 	unsigned int i;
 
 	for (i = 0; i < words; i++) {
@@ -904,6 +905,19 @@ static int hk_inline_short(const u32 *win, unsigned int words)
 		bool br = (win[i] & 0xFFFFFC1F) == 0xD61F0000;
 		bool b = (win[i] & 0xFC000000) == 0x14000000;
 
+		/*
+		 * A module function entry carries the ftrace fentry site: b __fentry__.
+		 * That branch is a tail call whose thunk returns to entry+8, so replaying
+		 * it in the trampoline lands back in the function body - the same shape as
+		 * replaying paciasp.  Every other branch still ends the window.
+		 */
+		if (b && fentry) {
+			s32 imm = (s32)(win[i] << 6) >> 6;
+			unsigned long tgt = addr + i * 4 + (long)imm * 4;
+
+			if (tgt == fentry)
+				continue;
+		}
 		if ((ret || br || b) && i + 1 < words)
 			return -EOPNOTSUPP;
 	}
@@ -1032,7 +1046,7 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 		h->saved[i * 4 + 2] = (saved[i] >> 16) & 0xFF;
 		h->saved[i * 4 + 3] = (saved[i] >> 24) & 0xFF;
 	}
-	ret = hk_inline_short(saved, HK_INLINE_ENTRY_MAX);
+	ret = hk_inline_short(saved, HK_INLINE_ENTRY_MAX, addr);
 	if (ret) {
 		pr_warn("[lkmhook] inline %s is shorter than the window, breakpoint route\n",
 			sym);
@@ -1157,19 +1171,46 @@ err_free:
 }
 
 __nocfi int hk_inline_hook(struct hk_inline *h, const char *sym,
-			   const char *wrapper_sym)
+			   const char *wrapper_sym,
+			   const unsigned int *offset,
+			   const unsigned long *stub,
+			   unsigned long *tramp_out)
 {
-	unsigned long addr = 0, raw, wrapper;
+	unsigned long addr = 0, raw, target;
+	unsigned int off = offset ? *offset : 0;
+	bool stub_form = stub != NULL;
 	int ret;
 
-	if (!h || !sym || !wrapper_sym)
+	if (!h || !sym || (!wrapper_sym && !stub_form)) {
+		pr_warn("[lkmhook] inline: bad args h=%px sym=%s wrapper=%s stub=%d\n",
+			h, sym ? sym : "(null)", wrapper_sym ? wrapper_sym : "(null)",
+			(int)stub_form);
 		return -EINVAL;
+	}
+	if (wrapper_sym && stub_form) {
+		pr_warn("[lkmhook] inline: wrapper and stub are mutually exclusive\n");
+		return -EINVAL;
+	}
+	if (stub_form && !tramp_out) {
+		pr_warn("[lkmhook] inline %s: stub form needs tramp_out\n", sym);
+		return -EINVAL;
+	}
+	if ((off & 3) || off >= HK_INLINE_PATCH_LEN) {
+		pr_warn("[lkmhook] inline %s: bad offset %u\n", sym, off);
+		return -EINVAL;
+	}
 
 	raw = hk_resolve(sym);
-	wrapper = hk_resolve(wrapper_sym);
-	if (!wrapper || !hk_ker_addr_ok(wrapper)) {
-		pr_warn("[lkmhook] inline resolve %s failed\n", wrapper_sym);
-		return -ENODATA;
+	if (stub_form) {
+		target = *stub;
+		if (!target)
+			return -EINVAL;
+	} else {
+		target = hk_resolve(wrapper_sym);
+		if (!target || !hk_ker_addr_ok(target)) {
+			pr_warn("[lkmhook] inline resolve %s failed\n", wrapper_sym);
+			return -ENODATA;
+		}
 	}
 	/*
 	 * one lock across trampoline allocation, relocation and both text
@@ -1181,49 +1222,77 @@ __nocfi int hk_inline_hook(struct hk_inline *h, const char *sym,
 		pr_warn("[lkmhook] inline resolve %s failed %d\n", sym, ret);
 		return -ENODATA;
 	}
-	pr_info("[lkmhook] inline %s raw=0x%lx resolved=0x%lx\n", sym, raw, addr);
+	addr += off;
+	pr_info("[lkmhook] inline %s raw=0x%lx resolved=0x%lx offset=%u%s\n",
+		sym, raw, addr, off, stub_form ? " stub" : "");
 	ret = hk_inline_own(h, sym, addr, HK_INLINE_PATCH_LEN);
 	if (ret)
 		return ret;
 	mutex_lock(&g_inline_lock);
-	ret = hk_inline_apply(h, sym, wrapper, addr, true, NULL);
+	/* the C wrapper signs its own frame, so a PACed entry is refused there; the entry
+	 * stub keeps SP/LR, which is exactly the form a PACed (or kprobe-shared) entry needs */
+	ret = hk_inline_apply(h, sym, target, addr, !stub_form, tramp_out);
 	mutex_unlock(&g_inline_lock);
-	if (ret)
+	if (ret) {
+		if (stub_form)
+			*tramp_out = 0;
 		hk_inline_release(h);
+	}
 	return ret;
 }
 
-__nocfi int hk_inline_hook_stub(struct hk_inline *h, const char *sym,
-				unsigned long stub, unsigned long *tramp_out)
+/*
+ * the same install with the address given directly: a module-local target (a self-test
+ * function, or a callback this module owns) has no kallsyms entry to resolve, but the
+ * engine only ever needed the address - the name is for logs and the window bookkeeping.
+ */
+__nocfi int hk_inline_hook_addr(struct hk_inline *h, const char *name,
+				unsigned long addr,
+				const char *wrapper_sym,
+				const unsigned int *offset,
+				const unsigned long *stub,
+				unsigned long *tramp_out)
 {
-	unsigned long addr = 0, raw;
+	unsigned long target;
+	unsigned int off = offset ? *offset : 0;
+	bool stub_form = stub != NULL;
 	int ret;
 
-	if (!h || !sym || !stub || !tramp_out)
+	if (!h || !name || !addr || (!wrapper_sym && !stub_form))
+		return -EINVAL;
+	if (wrapper_sym && stub_form)
+		return -EINVAL;
+	if (stub_form && !tramp_out)
+		return -EINVAL;
+	if ((off & 3) || off >= HK_INLINE_PATCH_LEN)
 		return -EINVAL;
 
-	raw = hk_resolve(sym);
-	ret = hk_read_addr(sym, &addr);
-	if (ret) {
-		pr_warn("[lkmhook] inline resolve %s failed %d\n", sym, ret);
-		return -ENODATA;
+	if (stub_form) {
+		target = *stub;
+		if (!target)
+			return -EINVAL;
+	} else {
+		target = hk_resolve(wrapper_sym);
+		if (!target || !hk_ker_addr_ok(target)) {
+			pr_warn("[lkmhook] inline resolve %s failed\n", wrapper_sym);
+			return -ENODATA;
+		}
 	}
-	pr_info("[lkmhook] inline %s raw=0x%lx resolved=0x%lx stub=0x%lx\n",
-		sym, raw, addr, stub);
-	ret = hk_inline_own(h, sym, addr, HK_INLINE_PATCH_LEN);
+	addr += off;
+	pr_info("[lkmhook] inline %s addr=0x%lx offset=%u%s\n",
+		name, addr, off, stub_form ? " stub" : "");
+	ret = hk_inline_own(h, name, addr, HK_INLINE_PATCH_LEN);
 	if (ret)
 		return ret;
 	mutex_lock(&g_inline_lock);
-	ret = hk_inline_apply(h, sym, stub, addr, false, tramp_out);
+	ret = hk_inline_apply(h, name, target, addr, !stub_form, tramp_out);
 	mutex_unlock(&g_inline_lock);
 	if (ret) {
-		/* the trampoline was freed or never written: never leave a stale
-		 * address for the stub's allow path */
-		*tramp_out = 0;
+		if (stub_form)
+			*tramp_out = 0;
 		hk_inline_release(h);
-		return ret;
 	}
-	return 0;
+	return ret;
 }
 
 int __nocfi hk_inline_disable(struct hk_inline *h)
@@ -1391,6 +1460,36 @@ void hk_inline_exit(void)
 	mutex_lock(&g_inline_lock);
 	list_splice_tail(&work, &g_inline_pending);
 	mutex_unlock(&g_inline_lock);
+
+	/*
+	 * Every hook still owned is one its consumer did not unhook.  Its entry still
+	 * branches into this module's trampoline, and rmmod unmaps that text as soon as
+	 * the exit path returns - so the lifecycle belongs here, not to the callers who
+	 * have to remember.  Restore every live entry; one that refuses is recorded as
+	 * pending, which is what makes hk_exit_block() hold the unload instead of letting
+	 * the branch dangle.
+	 */
+	for (;;) {
+		struct hk_inline *h = NULL;
+
+		mutex_lock(&g_inline_lock);
+		if (!list_empty(&g_inline_owned)) {
+			struct hk_inline_own *own =
+				list_first_entry(&g_inline_owned,
+						 struct hk_inline_own, list);
+
+			h = own->hook;
+		}
+		mutex_unlock(&g_inline_lock);
+		if (!h)
+			break;
+		if (hk_inline_disable(h)) {
+			pr_warn("[lkmhook] inline %s still patched\n",
+				h->name ? h->name : "?");
+			hk_inline_pending_add(h);
+			break;
+		}
+	}
 }
 
 /* the same walk as hk_resolve_branch_chain, which reads the target directly.

@@ -12,6 +12,8 @@
 #include <linux/types.h>
 #include <linux/version.h>
 
+struct path;
+
 /* Installation failures are negative, so `if (ret < 0) fail` is the shape.
  * FALLBACK is a POSITIVE result and NOT an installation failure: the hook is
  * installed, but on the non-preferred backend (map bit cleared -> kprobe
@@ -67,6 +69,7 @@ enum susfs_hook_target {
 	SUSFS_HOOK_TARGET_M_SHOW,		/* modules::m_show, stub form */
 	SUSFS_HOOK_TARGET_PATH_LOOKUPAT,	/* fs/namei.c path_lookupat */
 	SUSFS_HOOK_TARGET_FILENAME_LOOKUP,	/* fs/namei.c filename_lookup */
+	SUSFS_HOOK_TARGET_PROC_FD_LINK,		/* fs/proc/fd.c proc_fd_link */
 	SUSFS_HOOK_TARGET_COUNT
 };
 
@@ -101,8 +104,16 @@ struct susfs_show_map_ctx {
  * LSM chain runs.  ret is what the wrapper returns when pre() asked to skip. */
 struct susfs_inode_ctx {
 	struct inode *inode;
+	const struct path *path;	/* lookup faces: the path the decision is about */
 	int mask;
 	long ret;
+};
+
+/* generic_shutdown_super: runs in the unmounting task, so a consumer may sleep
+ * (sus_path drops the inodes it holds for that filesystem here).  pre() returning
+ * non-zero skips the original call. */
+struct susfs_shutdown_ctx {
+	struct super_block *sb;
 };
 
 struct susfs_fp_hook;

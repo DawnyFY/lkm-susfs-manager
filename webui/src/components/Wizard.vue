@@ -32,12 +32,12 @@ const kmiChoice = ref("");
 
 // 第二步：推荐隐藏项（默认全开，都可以关）
 // 隐藏项分两档：推荐（默认开）与谨慎（默认关，改了会变语义）
-// 推荐档对应「出厂默认就该这样」的项：sus 挂载、AVC 日志、KSU loop；
-// 谨慎档会替换既有规则或动 vendor/挂载行为，默认关，交给用户按需勾。
+// 推荐档对应「出厂默认就该这样」的项：sus 挂载、KSU loop；
+// 谨慎档含 avc_spoof（1.3.2 起默认关，开着会被 dmesg 检测器判审计改写）及替换规则/挂载项，默认关。
 const HIDE_KEYS = [
   { key: "hide_sus_mnts", on: true, risk: false },
-  { key: "avc_spoof", on: true, risk: false },
   { key: "hide_ksu_loop", on: true, risk: false },
+  { key: "avc_spoof", on: false, risk: true },
   { key: "replace_rules", on: false, risk: true },
   { key: "auto_try_umount", on: false, risk: true },
   { key: "vold_isolation", on: false, risk: true },

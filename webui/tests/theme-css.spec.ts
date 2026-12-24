@@ -75,4 +75,9 @@ describe("主题 token 与原版一致", () => {
     expect(css).toContain('html[data-theme="warm"] .btn:not(.primary)');
     expect(css).not.toMatch(/html\[data-theme="warm"\] \.btn\s*\{/);
   });
+
+  it("长路径与内容区不得触发横向溢出", () => {
+    expect(css).toMatch(/\.content \{[^}]*overflow-x: hidden/);
+    expect(css).toMatch(/\.row > span \{[^}]*overflow-wrap: anywhere/);
+  });
 });

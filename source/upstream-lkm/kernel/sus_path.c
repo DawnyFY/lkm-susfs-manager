@@ -38,6 +38,11 @@
 #include <linux/spinlock.h>
 #include <linux/namei.h>
 #include <linux/fs.h>
+#include <linux/mount.h>
+#include <linux/file.h>
+#include <linux/fcntl.h>
+#include <linux/preempt.h>
+#include <linux/hardirq.h>
 #include <linux/err.h>
 #include <linux/errno.h>
 #include <linux/compat.h>
@@ -50,11 +55,17 @@
 #include <linux/proc_fs.h>	/* proc_create() for /proc/susfs_path */
 #include <linux/seq_file.h>	/* single_open()/seq_write() for the same node */
 #include <linux/version.h>	/* LINUX_VERSION_CODE: the setxattr hook's first argument */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+#include <linux/mnt_idmapping.h>
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
+#include <linux/user_namespace.h>
+#endif
 #include "susfs_abi.h"
 #include "susfs_log.h"
 #include "sus_path_match.h"
 #include "sus_path_data.h"
 #include "sus_path_view.h"
+
 #include "susfs_create_view.h"
 #include "sus_path.h"
 #include "susfs_control.h"
@@ -280,6 +291,25 @@ static void sus_path_sb_release(struct super_block *sb)
     if (removed)
         SUSFS_LOGI("sus_path: filesystem cleanup released %u rule(s)\n", removed);
 }
+
+/* generic_shutdown_super: the centre installs this target as an inline entry stub, so the
+ * consumer runs in the unmounting task and may call sus_path_sb_release() (it iput()s and
+ * waits for the retiring list).  The fsnotify mark above still catches what a super_block
+ * holds when it is finally freed - e.g. an unmount that never reached this point. */
+static int sus_path_sb_down_consumer(void *p)
+{
+    struct susfs_shutdown_ctx *ctx = p;
+
+    if (ctx->sb)
+        sus_path_sb_release(ctx->sb);
+    return 0;
+}
+
+static struct susfs_hook sus_path_sb_down_hook = {
+    .owner = "sus_path", .name = "generic_shutdown_super",
+    .target = SUSFS_HOOK_TARGET_GENERIC_SHUTDOWN_SUPER,
+    .pre = sus_path_sb_down_consumer,
+};
 
 /* legacy/debug: hide a single exact filename everywhere (empty = disabled) */
 static char hide_name[NAME_MAX + 1];
@@ -1350,7 +1380,7 @@ static int sus_path_inode_getattr(const struct path *path)
 {
     struct inode *inode;
 
-    if (path && path->dentry) {
+    if (likely(!sus_path_lookup_bypassed()) && path && path->dentry) {
         inode = d_inode(path->dentry);
         if (sus_path_inode_hidden(inode)) {
             atomic_inc(&n_enoent_getattr);
@@ -1367,7 +1397,7 @@ static int sus_path_inode_getattr(const struct path *path)
 
 static int sus_path_inode_permission(struct inode *inode, int mask)
 {
-    if (sus_path_inode_hidden(inode)) {
+    if (likely(!sus_path_lookup_bypassed()) && sus_path_inode_hidden(inode)) {
         atomic_inc(&n_enoent_perm);
         return -ENOENT;
     }
@@ -1393,6 +1423,388 @@ static bool sus_path_dentry_hidden(const struct dentry *dentry)
         return false;
     inode = d_inode(dentry);
     return inode && sus_path_inode_hidden(inode);
+}
+
+/* Every component of a path that the kernel already resolved.  The vfs faces
+ * run after a successful walk, so the whole d_parent chain is in dcache and
+ * this loop is memory-only (RCU read, no lookup, no locking beyond the read
+ * side).  This is what lets an inline face hide a child of a hidden directory:
+ * fs/namei.c does the same per-component check inside the walk, and a decision
+ * on the final dentry alone would miss the ancestors. */
+static bool sus_path_path_hidden(const struct path *path)
+{
+    struct dentry *d;
+
+    if (!path || !path->dentry || !READ_ONCE(sus_path_count))
+        return false;
+    rcu_read_lock();
+    for (d = path->dentry; d; d = d->d_parent) {
+        if (d->d_inode && sus_path_inode_hidden(d->d_inode)) {
+            rcu_read_unlock();
+            return true;
+        }
+        if (IS_ROOT(d))
+            break;
+    }
+    rcu_read_unlock();
+    return false;
+}
+
+/* ---- -ENOTDIR translation for hidden non-directories ----
+ *
+ * When a caller probes a hidden regular file with a trailing slash ("<file>/"),
+ * traverses through it ("<file>/child"), or passes LOOKUP_DIRECTORY / O_DIRECTORY
+ * (chdir/opendir), link_path_walk() returns -ENOTDIR before any positive dentry
+ * reaches the lookup return hook, distinguishing a hidden file from an absent
+ * path (-ENOENT).
+ *
+ * On that error path only, re-resolve the stripped path under a sleep-safe
+ * per-task bypass slot so our internal kern_path() neither recurses nor triggers
+ * lookup hiding, then evaluate sus_path_path_hidden() on the real path. */
+#define ENOTDIR_BYPASS_SLOTS 32
+#define ENOTDIR_TRIM_MAX 8
+
+static struct task_struct *enotdir_bypass_tasks[ENOTDIR_BYPASS_SLOTS];
+static struct file *(*sp_fget_raw_fn)(unsigned int fd);
+static char *(*sp_d_path_fn)(const struct path *path, char *buf, int buflen);
+
+static __nocfi noinline struct file *sp_fget_raw(unsigned int fd)
+{
+    return sp_fget_raw_fn ? sp_fget_raw_fn(fd) : NULL;
+}
+
+static __nocfi noinline char *sp_d_path(const struct path *path, char *buf,
+                                        int buflen)
+{
+    return sp_d_path_fn ? sp_d_path_fn(path, buf, buflen) : ERR_PTR(-EOPNOTSUPP);
+}
+
+bool sus_path_lookup_bypassed(void)
+{
+    struct task_struct *me = current;
+    int i;
+
+    for (i = 0; i < ENOTDIR_BYPASS_SLOTS; i++) {
+        if (READ_ONCE(enotdir_bypass_tasks[i]) == me)
+            return true;
+    }
+    return false;
+}
+
+static int enotdir_bypass_enter(void)
+{
+    struct task_struct *me = current;
+    int i;
+
+    if (sus_path_lookup_bypassed())
+        return -1;
+    for (i = 0; i < ENOTDIR_BYPASS_SLOTS; i++) {
+        if (cmpxchg(&enotdir_bypass_tasks[i], NULL, me) == NULL)
+            return i;
+    }
+    return -1;
+}
+
+static void enotdir_bypass_leave(int slot)
+{
+    if (slot >= 0 && slot < ENOTDIR_BYPASS_SLOTS)
+        WRITE_ONCE(enotdir_bypass_tasks[slot], NULL);
+}
+
+static bool enotdir_caller_eligible(void)
+{
+    if (!sus_path_rules_present())
+        return false;
+    if (in_interrupt() || in_atomic())
+        return false;
+    if (sus_path_hide_from_apps() && susfs_control_visible() &&
+        !susfs_is_current_proc_umounted_app())
+        return false;
+    return !sus_path_lookup_bypassed();
+}
+
+static bool enotdir_prepend_dfd(int dfd, char *probe, size_t probe_sz)
+{
+    struct file *f;
+    char *dirbuf, *dp;
+    size_t dlen, plen;
+    bool need_slash;
+
+    if (dfd < 0 || !sp_fget_raw_fn || !sp_d_path_fn)
+        return false;
+    f = sp_fget_raw((unsigned int)dfd);
+    if (!f)
+        return false;
+    dirbuf = kmalloc(PATH_MAX, GFP_KERNEL);
+    if (!dirbuf) {
+        fput(f);
+        return false;
+    }
+    dp = sp_d_path(&f->f_path, dirbuf, PATH_MAX);
+    fput(f);
+    if (IS_ERR_OR_NULL(dp)) {
+        kfree(dirbuf);
+        return false;
+    }
+    dlen = strlen(dp);
+    plen = strlen(probe);
+    need_slash = (dlen > 0 && dp[dlen - 1] != '/');
+    if (dlen + (need_slash ? 1 : 0) + plen + 1 > probe_sz) {
+        kfree(dirbuf);
+        return false;
+    }
+    memmove(probe + dlen + (need_slash ? 1 : 0), probe, plen + 1);
+    memcpy(probe, dp, dlen);
+    if (need_slash)
+        probe[dlen] = '/';
+    kfree(dirbuf);
+    return true;
+}
+
+bool sus_path_enotdir_hidden(int dfd, const char *name)
+{
+    char *probe;
+    ssize_t slen;
+    size_t len;
+    int slot, depth;
+    bool hidden = false;
+
+    if (!name || !name[0] || !enotdir_caller_eligible())
+        return false;
+
+    probe = kmalloc(PATH_MAX, GFP_KERNEL);
+    if (!probe)
+        return false;
+
+    slen = strscpy(probe, name, PATH_MAX);
+    if (slen <= 0)
+        goto out_free;
+    len = (size_t)slen;
+
+    if (probe[0] != '/' && dfd != AT_FDCWD) {
+        if (!enotdir_prepend_dfd(dfd, probe, PATH_MAX))
+            goto out_free;
+        len = strlen(probe);
+    }
+
+    while (len > 1 && probe[len - 1] == '/')
+        probe[--len] = '\0';
+
+    slot = enotdir_bypass_enter();
+    if (slot < 0)
+        goto out_free;
+
+    for (depth = 0; depth < ENOTDIR_TRIM_MAX && len > 0; depth++) {
+        struct path tmp;
+        int rc = kern_path(probe, 0, &tmp);
+
+        if (rc == 0) {
+            hidden = sus_path_path_hidden(&tmp);
+            if (!hidden && d_is_symlink(tmp.dentry)) {
+                struct path target;
+
+                if (kern_path(probe, LOOKUP_FOLLOW, &target) == 0) {
+                    hidden = sus_path_path_hidden(&target);
+                    path_put(&target);
+                }
+            }
+            path_put(&tmp);
+            break;
+        }
+        if (rc != -ENOTDIR)
+            break;
+
+        {
+            char *slash = strrchr(probe, '/');
+
+            if (!slash || slash == probe)
+                break;
+            *slash = '\0';
+            len = (size_t)(slash - probe);
+            while (len > 1 && probe[len - 1] == '/')
+                probe[--len] = '\0';
+        }
+    }
+
+    enotdir_bypass_leave(slot);
+out_free:
+    kfree(probe);
+    return hidden;
+}
+
+bool sus_path_enotdir_hidden_user(int dfd, const char __user *uname)
+{
+    char *kbuf;
+    long n;
+    bool hidden;
+
+    if (!uname || !enotdir_caller_eligible())
+        return false;
+
+    kbuf = kmalloc(PATH_MAX, GFP_KERNEL);
+    if (!kbuf)
+        return false;
+
+    n = strncpy_from_user(kbuf, uname, PATH_MAX);
+    if (n <= 0 || n >= PATH_MAX) {
+        kfree(kbuf);
+        return false;
+    }
+    kbuf[n] = '\0';
+    hidden = sus_path_enotdir_hidden(dfd, kbuf);
+    kfree(kbuf);
+    return hidden;
+}
+
+static int sus_path_parent_write_perm(struct inode *dir)
+{
+    if (!dir)
+        return -EACCES;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+    return inode_permission(&nop_mnt_idmap, dir, MAY_WRITE | MAY_EXEC);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
+    return inode_permission(&init_user_ns, dir, MAY_WRITE | MAY_EXEC);
+#else
+    return inode_permission(dir, MAY_WRITE | MAY_EXEC);
+#endif
+}
+
+long sus_path_open_err(int dfd, const char *name, bool has_creat, long orig_err)
+{
+    char *probe;
+    const char *parent_str, *last;
+    struct path tmp, parent;
+    ssize_t slen;
+    size_t len;
+    int slot, rc, prc;
+    long res = 0;
+    bool trailing_slash;
+
+    if (!name || !name[0] || !enotdir_caller_eligible())
+        return 0;
+
+    if (orig_err == -ENOTDIR)
+        return sus_path_enotdir_hidden(dfd, name) ? -ENOENT : 0;
+
+    probe = kmalloc(PATH_MAX, GFP_KERNEL);
+    if (!probe)
+        return 0;
+
+    slen = strscpy(probe, name, PATH_MAX);
+    if (slen <= 0)
+        goto out_free;
+    len = (size_t)slen;
+
+    if (probe[0] != '/' && dfd != AT_FDCWD) {
+        if (!enotdir_prepend_dfd(dfd, probe, PATH_MAX))
+            goto out_free;
+        len = strlen(probe);
+    }
+
+    trailing_slash = (len > 1 && probe[len - 1] == '/');
+    if (trailing_slash) {
+        if (orig_err != -EISDIR || has_creat)
+            goto out_free;
+        while (len > 1 && probe[len - 1] == '/')
+            probe[--len] = '\0';
+    }
+
+    last = strrchr(probe, '/');
+    last = last ? (last + 1) : probe;
+    if (!last[0] || !strcmp(last, ".") || !strcmp(last, ".."))
+        goto out_free;
+
+    slot = enotdir_bypass_enter();
+    if (slot < 0)
+        goto out_free;
+
+    rc = kern_path(probe, 0, &tmp);
+    if (rc != 0) {
+        enotdir_bypass_leave(slot);
+        goto out_free;
+    }
+
+    if (!sus_path_path_hidden(&tmp)) {
+        enotdir_bypass_leave(slot);
+        path_put(&tmp);
+        goto out_free;
+    }
+
+    if (!has_creat) {
+        enotdir_bypass_leave(slot);
+        path_put(&tmp);
+        res = -ENOENT;
+        goto out_free;
+    }
+
+    {
+        char *slash = strrchr(probe, '/');
+
+        if (!slash) {
+            parent_str = ".";
+        } else if (slash == probe) {
+            parent_str = "/";
+        } else {
+            *slash = '\0';
+            len = (size_t)(slash - probe);
+            while (len > 1 && probe[len - 1] == '/')
+                probe[--len] = '\0';
+            parent_str = probe;
+        }
+    }
+
+    prc = kern_path(parent_str, LOOKUP_FOLLOW, &parent);
+    enotdir_bypass_leave(slot);
+    path_put(&tmp);
+
+    if (prc != 0) {
+        res = -ENOENT;
+        goto out_free;
+    }
+
+    if (sus_path_path_hidden(&parent)) {
+        res = -ENOENT;
+    } else {
+        struct inode *parent_inode = d_inode(parent.dentry);
+
+        if (__mnt_is_readonly(parent.mnt) ||
+            (parent_inode && sb_rdonly(parent_inode->i_sb))) {
+            res = -EROFS;
+        } else {
+            int perm = sus_path_parent_write_perm(parent_inode);
+
+            res = perm ? perm : -EACCES;
+        }
+    }
+    path_put(&parent);
+
+out_free:
+    kfree(probe);
+    return res;
+}
+
+long sus_path_open_err_user(int dfd, const char __user *uname, bool has_creat,
+                            long orig_err)
+{
+    char *kbuf;
+    long n, res;
+
+    if (!uname || !enotdir_caller_eligible())
+        return 0;
+
+    kbuf = kmalloc(PATH_MAX, GFP_KERNEL);
+    if (!kbuf)
+        return 0;
+
+    n = strncpy_from_user(kbuf, uname, PATH_MAX);
+    if (n <= 0 || n >= PATH_MAX) {
+        kfree(kbuf);
+        return 0;
+    }
+    kbuf[n] = '\0';
+    res = sus_path_open_err(dfd, kbuf, has_creat, orig_err);
+    kfree(kbuf);
+    return res;
 }
 
 /* Answer readlinkat here, before vfs_readlink() and SELinux's EACCES. */
@@ -1947,12 +2359,6 @@ static long sus_path_filter(unsigned long buf, long count,
         return count;
     }
 
-    /* count comes from the caller and is unrelated to the bounce buffer's size: clamp it
-     * here so that "offset + reclen <= count" also bounds the write into tmp. */
-    count = min_t(size_t, count, DIRENT_BUF_SIZE);
-    /* d_reclen is a u16, so it cannot exceed DIRENT_BUF_SIZE; only count needs bounding. */
-    BUILD_BUG_ON(DIRENT_BUF_SIZE < 0x10000);
-
     while (offset < count) {
         unsigned long long ino = 0;
         unsigned short reclen;
@@ -1968,7 +2374,8 @@ static long sus_path_filter(unsigned long buf, long count,
         /* d_reclen is filesystem-supplied: bound it before it is used as a copy length, as
          * a step and before the bounce buffer is indexed. */
         if (reclen < lay->name_off + 1 ||
-            offset + reclen > count) {
+            offset + reclen > count ||
+            reclen > DIRENT_BUF_SIZE) {
             failed = true;
             break;
         }
@@ -2205,7 +2612,6 @@ static bool sus_path_path_is_ours(const char *path)
     return ours;
 }
 
-/* 1.3.3 fork patch P1: 定义在文件后部，proc 解析器先用到 */
 int sus_path_add_entry(const char *pathname, bool allow_pending);
 
 static int sus_path_command(const char *val, int *removed_out)
@@ -2225,8 +2631,6 @@ static int sus_path_command(const char *val, int *removed_out)
     } else if (!strncmp(cmd, "add ", 4) || !strncmp(cmd, "del ", 4)
                || !strncmp(cmd, "add_loop ", 9)) {
         bool adding = (cmd[0] == 'a');
-        /* 1.3.3 fork patch P1: add_loop 允许路径尚不存在（与 CMD_SUSFS_ADD_SUS_PATH_LOOP 等价），
-         * 由 pending 延迟工作重试解析；不加这条分支时 shell 只能下发已存在的路径。 */
         bool looping = !strncmp(cmd, "add_loop ", 9);
 
         arg = looping ? cmd + 9 : cmd + 4;
@@ -2254,7 +2658,7 @@ static int sus_path_command(const char *val, int *removed_out)
             removed = sus_path_del_path(arg);
         }
         SUSFS_LOGI("sus_path: %s %s, %d rule(s) removed, %d left\n",
-                adding ? "add" : "del", arg, removed, sus_path_count);
+                looping ? "add_loop" : (adding ? "add" : "del"), arg, removed, sus_path_count);
     } else {
         return -EINVAL;
     }
@@ -2739,6 +3143,9 @@ SUS_PATH_REG(readlink_hook, "inode_readlink");
 static bool sus_path_open_hooked;
 static bool sus_path_lookup_file_hooked;
 static bool sus_path_openat_hooked;
+/* The inline faces now walk the resolved dentry chain (sus_path_path_hidden),
+ * so they cover every component like fs/namei.c does, and stay the fast path
+ * by default.  The LSM faces remain for the DAC-denied cases. */
 static int vfs_inline = 1;
 module_param(vfs_inline, int, 0644);
 static atomic_t n_vfs_open_enter = ATOMIC_INIT(0);
@@ -2760,7 +3167,7 @@ static int sus_path_vfs_open_pre(void *p)
 		pr_info("sus_path: vfs open enter #%u ino=%lu dev=%u\n", n,
 			ctx->inode ? (unsigned long)ctx->inode->i_ino : 0UL,
 			ctx->inode ? (unsigned int)ctx->inode->i_sb->s_dev : 0U);
-	if (ctx->inode && sus_path_inode_hidden(ctx->inode)) {
+	if (ctx->path && sus_path_path_hidden(ctx->path)) {
 		if ((unsigned int)atomic_inc_return(&n_vfs_open_hidden) <= 5u)
 			pr_info("sus_path: vfs_open hidden ino=%lu dev=%u\n",
 				(unsigned long)ctx->inode->i_ino,
@@ -2803,7 +3210,7 @@ static int sus_path_lookup_pre(void *p)
 		pr_info("sus_path: path_lookupat enter #%u ino=%lu dev=%u\n", n,
 			ctx->inode ? (unsigned long)ctx->inode->i_ino : 0UL,
 			ctx->inode ? (unsigned int)ctx->inode->i_sb->s_dev : 0U);
-	if (ctx->inode && sus_path_inode_hidden(ctx->inode)) {
+	if (ctx->path && sus_path_path_hidden(ctx->path)) {
 		if ((unsigned int)atomic_inc_return(&n_lookup_hidden) <= 5u)
 			pr_info("sus_path: lookup hidden ino=%lu dev=%u\n",
 				(unsigned long)ctx->inode->i_ino,
@@ -2851,6 +3258,8 @@ int sus_path_init(void)
 
     WRITE_ONCE(sus_path_stopping, false);
     WRITE_ONCE(sus_path_lifetime_watch, false);
+    sp_fget_raw_fn = (void *)find_kernel_symbol_exact("fget_raw");
+    sp_d_path_fn = (void *)find_kernel_symbol_exact("d_path");
     rc = susfs_sb_watch_init(sus_path_sb_release);
     if (rc == -EOPNOTSUPP || rc == -ENOSYS) {
         pr_warn("sus_path: fsnotify lifetime cleanup unavailable (%d); using legacy inode holds\n",
@@ -2861,6 +3270,14 @@ int sus_path_init(void)
     } else {
         WRITE_ONCE(sus_path_lifetime_watch, true);
     }
+
+    /* Before the VFS checks s_inodes: the fsnotify mark above only fires when the
+     * super_block is freed, and generic_shutdown_super BUG()s on the leftover inodes
+     * before that.  Optional on kernels where the entry cannot be hooked. */
+    rc = susfs_hook_register(&sus_path_sb_down_hook);
+    if (rc < 0)
+        pr_warn("sus_path: hook_register(generic_shutdown_super) failed %d - inodes held for an unmounted filesystem are only released when its super_block is freed (fsnotify path)\n",
+                rc);
 
     /* kvmalloc, not kmalloc: 64 KB of physically contiguous order-4 memory is not available on a
      * phone that has been up for a while (measured: MemFree 394 MB, and kmalloc_order failed with a
@@ -3123,10 +3540,10 @@ void sus_path_exit(void)
  * the moment the background walk resolves its inode; what the pending state delays is every
  * layer - the LSM hooks (by inode) and the dirent filter ((ino, name)) - because none of them can
  * match an inode that does not exist yet. */
-/* 1.3.3 fork patch P1: 把「允许 pending（路径稍后出现）」的建条目逻辑抽出来，
- * 让 supercall 与 /proc/susfs_path 共用同一套实现。
- * allow_pending=true 时，kern_path() 返回 -ENOENT 不当作失败，而是建 pending 条目，
- * 由 sus_path_pending_arm() 的延迟工作重试解析（这正是 CMD_SUSFS_ADD_SUS_PATH_LOOP 的语义）。 */
+
+/* 1.3.3 fork patch P1 (rebased onto v2.4.0-r8): shared by supercall and /proc/susfs_path.
+ * allow_pending=true keeps upstream's CMD_SUSFS_ADD_SUS_PATH_LOOP semantics: -ENOENT is
+ * registered as a pending rule and resolved by the retry worker. */
 int sus_path_add_entry(const char *pathname, bool allow_pending)
 {
     struct sus_path_entry *e;
@@ -3216,7 +3633,6 @@ void sus_path_supercall(unsigned int cmd, void __user **arg)
     info.err = sus_path_add_entry(info.target_pathname,
                                   cmd == CMD_SUSFS_ADD_SUS_PATH_LOOP);
 out:
-    /* Input commands write only err, never the payload fields. */
     if (copy_to_user(&((struct st_susfs_sus_path __user *)*arg)->err,
                      &info.err, sizeof(info.err)))
         pr_warn("sus_path supercall copy_to_user failed\n");

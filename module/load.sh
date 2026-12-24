@@ -128,14 +128,17 @@ trap '_lk_cleanup; exit 143' HUP INT TERM
 # 选择可用的 ksu_susfs：优先管理器自带的，缺失时用模块内置备份（不写盘）
 BIN=$(ensure_susfs_bin)
 
-# 管理器自带的二进制可能架构不符/损坏：本次改用模块备份运行，不改写管理器文件。
+# 管理器自带的二进制可能架构不符/损坏或版本过旧：本次改用模块内置版运行，不改写管理器文件。
+_bak="$MODDIR/bin/ksu_susfs_good"
 if [ -n "$BIN" ] && [ -x "$BIN" ] && ! susfs_bin_runnable "$BIN"; then
-    _bak="$MODDIR/bin/ksu_susfs_good"
     if [ -x "$_bak" ] && susfs_bin_runnable "$_bak"; then
         echo "[!] $BIN 无法执行（架构 $(elf_machine "$BIN")），本次改用模块备份运行"
         echo "[i] 模块备份架构: $(elf_machine "$_bak")；不修改管理器目录下的文件"
         BIN="$_bak"
     fi
+elif [ -n "$BIN" ] && [ "$BIN" != "$_bak" ] && [ -x "$_bak" ] \
+     && ! susfs_bin_is_modern "$BIN" && susfs_bin_is_modern "$_bak"; then
+    BIN="$_bak"
 fi
 echo "[i] ksu_susfs: ${BIN:-无}"
 
@@ -190,6 +193,19 @@ echo 0 > "$STATE/fail_count"
         set_description "✅ LKM 已加载 | ${VERSION} | 等待应用规则"
     fi
     _cf_run 2>&1 || true
+    # 内核已有 SUSFS（内置或其它模块先加载）时，同样按配置加载可选 pid_guard，避免重启后必须手动应用
+    _pg_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+    if [ -z "$_pg_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
+        . "$MODDIR/kmi.sh"
+        _pg_rel=$(real_kernel_release 2>/dev/null)
+        [ -n "$_pg_rel" ] || _pg_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
+        _pg_kmi=$(select_kmi "$_pg_rel" "$MODDIR" 2>/dev/null) || _pg_kmi=""
+    fi
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 20 sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
+    else
+        sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
+    fi
     load_guard_ok
     echo "=== load ok ==="
     exit 0
@@ -224,7 +240,7 @@ if [ -n "$_dl_susfs_foreign" ]; then
         echo "    本次拒绝加载，避免重演无限重启（issue #12）。"
         echo "    处理方式二选一："
         echo "      1) 停用另一个加载 SUSFS 的模块后重启（推荐）"
-        echo "      2) 确认要共存：ctl.sh set_config coexist_force_load=1 后再加载"
+        echo "      2) 确认要共存：在 WebUI 或 config/config.ini 中设置 coexist_force_load=1 后再加载"
         pause_autoload
         fail "检测到其它 SUSFS LKM：$_dl_susfs_foreign（已阻止加载以防 panic）"
     fi
@@ -301,9 +317,9 @@ lkm_symbols_check "$KMI" || true
 # 捕获加载输出：内核拒绝时需要给出可执行的诊断提示
 if command -v timeout >/dev/null 2>&1; then
     # -k 3：超时后 3 秒强杀，避免 load.sh 被外层 timeout 直接砍掉后留下 loading/boot_guard 残留
-    _ins_out=$(timeout -k 3 12 "$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
+    _ins_out=$(timeout -k 3 60 "$MODDIR/bin/susfs_insmod" -p "$KO" expose_proc=1 2>&1); rc=$?
 else
-    _ins_out=$("$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
+    _ins_out=$("$MODDIR/bin/susfs_insmod" -p "$KO" expose_proc=1 2>&1); rc=$?
 fi
 printf '%s\n' "$_ins_out"
 _SUSFS_KIND=""
@@ -319,9 +335,9 @@ if [ "$rc" != "0" ] && [ "$KO" = "$KO_FORK" ] && [ -s "$KO_OFFICIAL" ]; then
     KO="$KO_OFFICIAL"
     echo "[i] 加载: $KO"
     if command -v timeout >/dev/null 2>&1; then
-        _ins_out=$(timeout -k 3 12 "$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
+        _ins_out=$(timeout -k 3 60 "$MODDIR/bin/susfs_insmod" -p "$KO" expose_proc=1 2>&1); rc=$?
     else
-        _ins_out=$("$MODDIR/bin/susfs_insmod" "$KO" expose_proc=1 2>&1); rc=$?
+        _ins_out=$("$MODDIR/bin/susfs_insmod" -p "$KO" expose_proc=1 2>&1); rc=$?
     fi
     printf '%s\n' "$_ins_out"
     _SUSFS_KIND=""
@@ -465,18 +481,21 @@ else
     echo "[i] version: $VERSION"
 fi
 echo 0 > "$STATE/fail_count"
+# 刚加载完立即收紧 /proc/susfs_* 权限（0600），避免 post-fs-data 到 boot-completed 窗口期暴露 0777
+harden_susfs_nodes
 # 本次是真实加载，清掉可能由"未加载时"的探测、旧 LKM 写下的能力缓存
 rm -f "$STATE/caps" "$STATE/hide_sus_unsupported" "$STATE/avc_unsupported" 2>/dev/null
 # LKM 重载会把 avc_su_ctx 参数恢复成默认，旧的原值记录随即过期（audit R2-1）
 rm -f "$STATE/avc_orig_ctx" 2>/dev/null
-# 真实 insmod 后内核里的挂载/映射注册已清空，去重账本必须一起失效
+# 真实 insmod 后内核里的挂载/映射注册与功能参数已清空，去重账本与快速路径标记必须一起失效
 rm -f "$STATE/sus_mount_added.txt" "$STATE/sus_mount_added.txt.boot" \
       "$STATE/sus_map_added.txt" "$STATE/sus_map_added.txt.boot" \
-      "$STATE/try_umount_added.txt" "$STATE/try_umount_added.txt.boot" 2>/dev/null
+      "$STATE/try_umount_added.txt" "$STATE/try_umount_added.txt.boot" \
+      "$STATE/.apply_boot" 2>/dev/null
 set_description "✅ LKM 已加载 | $KMI | ${VERSION:-unknown}"
-# 可选组件：单独限时，避免把 load.sh 顶过外层 timeout 30 而误判加载失败
+# 可选组件：单独限时（20s 兼容开机高负载），避免把 load.sh 顶过外层 timeout
 if command -v timeout >/dev/null 2>&1; then
-    timeout 8 sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
+    timeout 20 sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
 else
     sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
 fi

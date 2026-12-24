@@ -8,7 +8,9 @@ fail=0
 chk() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 expect=[$3] got=[$2]"; fail=1; fi; }
 
 chk "有符号预检函数" "$(grep -c '^lkm_symbols_check()' "$C")" "1"
-chk "预检在 insmod 之前" "$(grep -n 'lkm_symbols_check' "$L" | head -1 | cut -d: -f1 | awk '{print ($1 < 300) ? "yes" : "no"}')" "yes"
+_sym_ln=$(grep -n 'lkm_symbols_check' "$L" | head -1 | cut -d: -f1)
+_ins_ln=$(grep -n 'susfs_insmod' "$L" | head -1 | cut -d: -f1)
+chk "预检在 insmod 之前" "$(awk -v a="${_sym_ln:-9999}" -v b="${_ins_ln:-0}" 'BEGIN{print (a < b) ? "yes" : "no"}')" "yes"
 chk "符号清单存在" "$(ls "$REPO"/lib/symbols/*.symbols 2>/dev/null | wc -l)" "8"
 chk "有 suggest_kmi" "$(grep -c '^suggest_kmi()' "$C")" "1"
 chk "有相邻 KMI 提示" "$(grep -c '^adjacent_kmi_hint()' "$C")" "1"

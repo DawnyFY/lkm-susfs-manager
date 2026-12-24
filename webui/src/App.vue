@@ -128,8 +128,9 @@ onMounted(async () => {
         <h1>LKM SUSFS管理器</h1>
         <p>{{ t("app.subtitle") }}</p>
       </div>
-      <div :class="pillClass">{{ pillText }}</div>
+      <div :class="pillClass"><i class="pill-dot" aria-hidden="true" />{{ pillText }}</div>
     </header>
+    <div v-if="state.busy" class="busy-bar" aria-hidden="true"><i /></div>
 
     <div v-if="noKsu" class="banner err">{{ t("common.no_ksu") }}</div>
     <div v-if="state.banner.text" :class="['banner', state.banner.kind || 'info']" @click="clearBanner()">

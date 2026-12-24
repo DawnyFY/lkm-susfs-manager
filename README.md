@@ -83,7 +83,7 @@ APatch/KernelPatch 下默认**不自动加载** SUSFS LKM；需要外挂时，�
 |---|---|---|---|
 | `lib/susfs_guard_lkm-*.ko`、`bin/susfs_insmod` | 上游 inforcqb/susfs4ksu-lkm | GPL-2.0 | 未修改，sha256 与上游 Release 一致 |
 | `lib/pid_guard/<kmi>/generic_pid_guard.ko` | **本项目自研** | GPL-2.0 | 源码随仓库分发：`source/generic_pid_guard/` |
-| `lib/fork/susfs_guard_lkm-*.ko` | **本项目维护的 fork**（基于上游 ver2.3.0 + 本项目补丁） | GPL-2.0 | 源码与补丁：`source/upstream-lkm/`；默认不启用（`use_fork_lkm=0`） |
+| `lib/fork/susfs_guard_lkm-*.ko` | **本项目维护的 fork**（基于上游 v2.4.0-r8 + 本项目补丁） | GPL-2.0 | 源码与补丁：`source/upstream-lkm/`；默认不启用（`use_fork_lkm=0`） |
 
 Probe PID Guard 是本项目自行编写并编译的：`kretprobe __arm64_sys_getppid`，命中目标后改写返回值；
 参数在 insmod 时传入（`target_uids` / `target_comms` / `exclude_comms`），
