@@ -48,8 +48,15 @@ describe("PID 配置生成", () => {
     const lines = s.trimEnd().split("\n");
     expect(lines.filter((l) => l.startsWith("enabled="))[0]).toBe("enabled=0");
     expect(lines).toEqual(
-      expect.arrayContaining(["target_uids=99000-99999", "target_comms=probe-*", "exclude_comms="])
+      expect.arrayContaining([
+        "target_uids=99000-99999",
+        "target_comms=probe-*",
+        "exclude_comms=",
+        "backend_mode=auto",
+      ])
     );
+    const s2 = pidConfBuild({ enabled: 1, uids: "99000", comms: "", excludes: "", backend_mode: "kretprobe" });
+    expect(s2).toContain("backend_mode=kretprobe");
   });
 
   it("validatePidComms 严格校验通配符前缀", () => {

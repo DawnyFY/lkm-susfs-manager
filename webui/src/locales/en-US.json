@@ -5,6 +5,7 @@
   "nav.log": "Logs",
   "nav.about": "About",
   "app.subtitle": "KMI auto-match · rule management",
+  "app.christmas": "🎄 Merry Christmas",
   "app.detecting": "Checking",
   "app.badge.paused": "Autoload paused",
   "app.badge.apply_failed": "Apply failed",
@@ -300,5 +301,10 @@
   "pid.rules.wildcard_broad": "Wildcard prefix too broad: {token} (len 4-15, >=3 alphanumeric, non-generic prefix)",
   "pid.rules.uids_invalid": "Invalid UID rule: {token} (digits or ascending lo-hi, max 16 entries)",
   "pid.rules.excludes_invalid": "Invalid excluded comm: {token} (no *, spaces, empty items, or special chars)",
-  "pid.rules.comms_invalid": "Invalid target comm: {token} (illegal char or empty item)"
+  "pid.rules.comms_invalid": "Invalid target comm: {token} (illegal char or empty item)",
+  "pid.backend": "Hook backend",
+  "pid.rules.backend_mode": "Hook mode",
+  "pid.rules.backend_auto": "Auto (FP first, fallback to kretprobe)",
+  "pid.rules.backend_fp": "FP only (sys_call_table, low overhead)",
+  "pid.rules.backend_kretprobe": "kretprobe only (compatibility fallback)"
 }

@@ -97,6 +97,7 @@ static int gp_mode = GP_MODE_IDLE;
 
 /* Runtime-resolved kernel symbols (zero unexported link-time dependencies). */
 static unsigned long (*pg_klp_fn)(const char *name);
+static long (*pg_copy_from_nofault_fn)(void *dst, const void *src, size_t size);
 static pg_syscall_fn_t *pg_sys_call_table;
 static pg_syscall_fn_t *pg_compat_sys_call_table;
 static struct mm_struct *pg_init_mm;
@@ -124,6 +125,10 @@ MODULE_PARM_DESC(target_comms, "comma-separated comm prefixes with optional *");
 static char param_excludes[256] = "";
 module_param_string(exclude_comms, param_excludes, sizeof(param_excludes), 0440);
 MODULE_PARM_DESC(exclude_comms, "comma-separated exact comms never matched (wildcards disallowed)");
+
+static char param_backend_mode[16] = "auto";
+module_param_string(backend_mode, param_backend_mode, sizeof(param_backend_mode), 0440);
+MODULE_PARM_DESC(backend_mode, "requested hook backend: auto, fp, or kretprobe");
 
 static char param_backend[16] = "idle";
 module_param_string(backend, param_backend, sizeof(param_backend), 0440);
@@ -158,6 +163,11 @@ static __nocfi noinline long pg_call_copy_nofault(void *dst, const void *src, si
 	return pg_copy_nofault_fn(dst, src, size);
 }
 
+static __nocfi noinline long pg_call_copy_from_nofault(void *dst, const void *src, size_t size)
+{
+	return pg_copy_from_nofault_fn(dst, src, size);
+}
+
 static __nocfi noinline void pg_flush_dcache(unsigned long start, size_t sz)
 {
 	if (pg_dcache_new_fn)
@@ -171,10 +181,13 @@ static __nocfi noinline void pg_call_sync_rcu_tasks(void (*fn)(void))
 	fn();
 }
 
-static int resolve_kernel_syms(void)
+static int resolve_klp(void)
 {
 	struct kprobe kp;
 	int rc;
+
+	if (pg_klp_fn)
+		return 0;
 
 	memset(&kp, 0, sizeof(kp));
 	kp.symbol_name = "kallsyms_lookup_name";
@@ -187,6 +200,20 @@ static int resolve_kernel_syms(void)
 	unregister_kprobe(&kp);
 	if (!pg_klp_fn)
 		return -ENOENT;
+
+	pg_copy_from_nofault_fn = (void *)pg_sym("copy_from_kernel_nofault");
+	if (!pg_copy_from_nofault_fn)
+		pg_copy_from_nofault_fn = (void *)pg_sym("probe_kernel_read");
+	return 0;
+}
+
+static int resolve_fp_syms(void)
+{
+	int rc;
+
+	rc = resolve_klp();
+	if (rc)
+		return rc;
 
 	pg_sys_call_table = (pg_syscall_fn_t *)pg_sym("sys_call_table");
 	pg_compat_sys_call_table = (pg_syscall_fn_t *)pg_sym("compat_sys_call_table");
@@ -207,6 +234,72 @@ static int resolve_kernel_syms(void)
 			!!pg_copy_nofault_fn, !!(pg_dcache_new_fn || pg_dcache_old_fn));
 		return -ENOENT;
 	}
+	return 0;
+}
+
+static int pg_verify_task_layout(void)
+{
+	const struct cred *rc = NULL;
+	const struct cred *c = NULL;
+	kuid_t uid, euid, fsuid;
+	char comm_buf[TASK_COMM_LEN];
+	size_t i, clen;
+
+	if (!pg_copy_from_nofault_fn) {
+		pr_warn("generic_pid_guard: copy_from_kernel_nofault unavailable, skipping ABI self-check\n");
+		return 0;
+	}
+
+	if (pg_call_copy_from_nofault(&rc, &current->real_cred, sizeof(rc)) ||
+	    pg_call_copy_from_nofault(&c, &current->cred, sizeof(c))) {
+		pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (cred ptr fault)\n");
+		return -EINVAL;
+	}
+
+	if (!rc || !c || rc != c ||
+	    (unsigned long)c < PAGE_OFFSET ||
+	    ((unsigned long)c & (sizeof(void *) - 1)) != 0) {
+		pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (real_cred=%px cred=%px)\n",
+		       rc, c);
+		return -EINVAL;
+	}
+
+	if (pg_call_copy_from_nofault(&uid, &c->uid, sizeof(uid)) ||
+	    pg_call_copy_from_nofault(&euid, &c->euid, sizeof(euid)) ||
+	    pg_call_copy_from_nofault(&fsuid, &c->fsuid, sizeof(fsuid))) {
+		pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (uid read fault)\n");
+		return -EINVAL;
+	}
+
+	if (uid.val != 0 || euid.val != 0 || fsuid.val != 0) {
+		pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (uid=%u euid=%u fsuid=%u)\n",
+		       uid.val, euid.val, fsuid.val);
+		return -EINVAL;
+	}
+
+	memset(comm_buf, 0, sizeof(comm_buf));
+	if (pg_call_copy_from_nofault(comm_buf, current->comm, sizeof(comm_buf))) {
+		pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (comm read fault)\n");
+		return -EINVAL;
+	}
+
+	clen = strnlen(comm_buf, TASK_COMM_LEN);
+	if (clen == 0 || clen >= TASK_COMM_LEN) {
+		pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (comm len=%zu)\n",
+		       clen);
+		return -EINVAL;
+	}
+	for (i = 0; i < clen; i++) {
+		unsigned char ch = (unsigned char)comm_buf[i];
+
+		if (ch < 0x20 || ch > 0x7e) {
+			pr_err("generic_pid_guard: task_struct/cred ABI layout mismatch (comm byte 0x%02x)\n",
+			       ch);
+			return -EINVAL;
+		}
+	}
+
+	pr_info("generic_pid_guard: task_struct ABI check ok (comm=%s)\n", comm_buf);
 	return 0;
 }
 
@@ -589,27 +682,69 @@ static bool pg_has_landing_pad(const void *fn)
 
 static __nocfi noinline long gp_wrap_getppid(const struct pt_regs *regs)
 {
+	pg_syscall_fn_t orig;
+
 	asm volatile("hint #34" ::: "memory");
 	if (unlikely(is_target_fast()))
 		return 1;
-	return READ_ONCE(orig_getppid)(regs);
+	orig = READ_ONCE(orig_getppid);
+	if (unlikely(!orig))
+		return -ENOSYS;
+	return orig(regs);
 }
 
 static __nocfi noinline long gp_wrap_compat_getppid(const struct pt_regs *regs)
 {
+	pg_syscall_fn_t orig;
+
 	asm volatile("hint #34" ::: "memory");
 	if (unlikely(is_target_fast()))
 		return 1;
-	return READ_ONCE(orig_compat_getppid)(regs);
+	orig = READ_ONCE(orig_compat_getppid);
+	if (unlikely(!orig))
+		return -ENOSYS;
+	return orig(regs);
+}
+
+static bool pg_kcfi_match(const void *orig, const void *wrap, const char *label)
+{
+#if defined(CONFIG_CFI_CLANG) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+	u32 old_cfi = 0, wrap_cfi = 0;
+
+	if (!pg_sym("report_cfi_failure"))
+		return true;
+	if (!pg_copy_from_nofault_fn) {
+		pr_warn("generic_pid_guard: %s kCFI check skipped -> refusing fp (no copy_from_kernel_nofault)\n",
+			label);
+		return false;
+	}
+	if (pg_call_copy_from_nofault(&old_cfi, (const u8 *)orig - 4, sizeof(old_cfi)) ||
+	    pg_call_copy_from_nofault(&wrap_cfi, (const u8 *)wrap - 4, sizeof(wrap_cfi))) {
+		pr_warn("generic_pid_guard: %s kCFI typeid read fault, refusing fp\n", label);
+		return false;
+	}
+	if (old_cfi != wrap_cfi) {
+		pr_warn("generic_pid_guard: %s kCFI typeid mismatch (kernel=0x%08x wrap=0x%08x), refusing fp\n",
+			label, old_cfi, wrap_cfi);
+		return false;
+	}
+	pr_info("generic_pid_guard: %s kCFI typeid verified (0x%08x)\n", label, old_cfi);
+#else
+	(void)orig;
+	(void)wrap;
+	(void)label;
+#endif
+	return true;
 }
 
 static int gp_arm_fp(void)
 {
 	pg_syscall_fn_t old;
+	unsigned long sym_plain, sym_cfi;
 	bool need_pad;
 	int err;
 
-	err = resolve_kernel_syms();
+	err = resolve_fp_syms();
 	if (err)
 		return err;
 
@@ -623,12 +758,35 @@ static int gp_arm_fp(void)
 		return -EINVAL;
 	}
 
+	sym_plain = pg_sym("__arm64_sys_getppid");
+	sym_cfi = pg_sym("__arm64_sys_getppid.cfi_jt");
+	if ((sym_plain || sym_cfi) &&
+	    old != (pg_syscall_fn_t)sym_plain &&
+	    old != (pg_syscall_fn_t)sym_cfi) {
+		pr_warn("generic_pid_guard: native getppid entry mismatch (table=%px plain=%px cfi_jt=%px)\n",
+			(void *)old, (void *)sym_plain, (void *)sym_cfi);
+		return -EINVAL;
+	}
+
+#if defined(CONFIG_CFI_CLANG) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0)
+	if (pg_sym("__cfi_slowpath") || pg_sym("__cfi_slowpath_diag")) {
+		if (!sym_cfi || old != (pg_syscall_fn_t)sym_cfi) {
+			pr_warn("generic_pid_guard: LLVM CFI kernel entry is not .cfi_jt (table=%px cfi_jt=%px)\n",
+				(void *)old, (void *)sym_cfi);
+			return -EINVAL;
+		}
+	}
+#endif
+
 	need_pad = pg_has_landing_pad((const void *)old);
 	if (need_pad && !pg_has_landing_pad((const void *)gp_wrap_getppid)) {
 		pr_warn("generic_pid_guard: native wrapper lacks landing pad (0x%08x)\n",
 			READ_ONCE(*(const u32 *)gp_wrap_getppid));
 		return -EINVAL;
 	}
+
+	if (!pg_kcfi_match((const void *)old, (const void *)gp_wrap_getppid, "native"))
+		return -EINVAL;
 
 	/* Publish original pointer before exposing wrapper in sys_call_table. */
 	WRITE_ONCE(orig_getppid, old);
@@ -644,7 +802,8 @@ static int gp_arm_fp(void)
 		pg_syscall_fn_t cold = READ_ONCE(pg_compat_sys_call_table[PG_NR_COMPAT_GETPPID]);
 
 		if (cold == old && cold != gp_wrap_compat_getppid &&
-		    (!need_pad || pg_has_landing_pad((const void *)gp_wrap_compat_getppid))) {
+		    (!need_pad || pg_has_landing_pad((const void *)gp_wrap_compat_getppid)) &&
+		    pg_kcfi_match((const void *)cold, (const void *)gp_wrap_compat_getppid, "compat")) {
 			WRITE_ONCE(orig_compat_getppid, cold);
 			smp_wmb();
 			if (pg_patch_ptr(&pg_compat_sys_call_table[PG_NR_COMPAT_GETPPID],
@@ -718,6 +877,7 @@ static struct kretprobe gp_kr = {
 
 static int __init gp_init(void)
 {
+	const char *mode = param_backend_mode;
 	int rc;
 
 	n_uid_ranges = parse_uids(param_uids);
@@ -725,12 +885,37 @@ static int __init gp_init(void)
 			     &comm_first_lo, &comm_first_hi, true);
 	n_excludes = parse_list(param_excludes, excludes, MAX_COMMS,
 				&excl_first_lo, &excl_first_hi, false);
-	pr_info("generic_pid_guard: ranges=%d comms=%d excludes=%d\n",
-		n_uid_ranges, n_comms, n_excludes);
+	pr_info("generic_pid_guard: ranges=%d comms=%d excludes=%d mode=%s\n",
+		n_uid_ranges, n_comms, n_excludes, mode);
 
 	if (n_uid_ranges == 0 && n_comms == 0) {
 		set_backend("idle");
 		pr_info("generic_pid_guard: no targets configured, idle\n");
+		return 0;
+	}
+
+	if (strcmp(mode, "auto") && strcmp(mode, "fp") && strcmp(mode, "kretprobe")) {
+		pr_warn("generic_pid_guard: invalid backend_mode '%s', defaulting to auto\n", mode);
+		mode = "auto";
+	}
+
+	if (resolve_klp() == 0) {
+		rc = pg_verify_task_layout();
+		if (rc)
+			return rc;
+	} else {
+		pr_warn("generic_pid_guard: kallsyms_lookup_name unavailable, skipping ABI self-check\n");
+	}
+
+	if (!strcmp(mode, "kretprobe")) {
+		rc = register_kretprobe(&gp_kr);
+		if (rc) {
+			pr_err("generic_pid_guard: kretprobe register failed %d\n", rc);
+			return rc;
+		}
+		gp_mode = GP_MODE_KRETPROBE;
+		set_backend("kretprobe");
+		pr_info("generic_pid_guard: kretprobe armed (requested)\n");
 		return 0;
 	}
 
@@ -739,6 +924,11 @@ static int __init gp_init(void)
 		gp_mode = GP_MODE_FP;
 		set_backend("fp");
 		return 0;
+	}
+
+	if (!strcmp(mode, "fp")) {
+		pr_err("generic_pid_guard: fp backend unavailable (%d) and backend_mode=fp\n", rc);
+		return rc;
 	}
 
 	pr_warn("generic_pid_guard: fp backend unavailable (%d), falling back to kretprobe\n", rc);

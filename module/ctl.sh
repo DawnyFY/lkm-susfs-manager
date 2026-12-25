@@ -50,16 +50,24 @@ pg_status_fields() {
         hide_list_has generic_pid_guard && _PG_HIDDEN=1
     fi
     _PG_RES=""
+    _PG_BE=""
     if [ -f "$STATE/pid_guard.status" ]; then
         while IFS='=' read -r _k _v; do
-            [ "$_k" = "result" ] && _PG_RES=$_v
+            case "$_k" in
+                result) _PG_RES=$_v ;;
+                backend) _PG_BE=$_v ;;
+            esac
         done < "$STATE/pid_guard.status"
+    fi
+    if [ "$_PG_LOADED" = "1" ] && [ -r /sys/module/generic_pid_guard/parameters/backend ]; then
+        read -r _PG_BE 2>/dev/null < /sys/module/generic_pid_guard/parameters/backend
     fi
     printf 'pid_guard_enabled=%s\n' "$_PG_EN"
     printf 'pid_guard_loaded=%s\n' "$_PG_LOADED"
     printf 'pid_guard_visible=%s\n' "$_PG_VISIBLE"
     printf 'pid_guard_hidden=%s\n' "$_PG_HIDDEN"
     printf 'pid_guard_result=%s\n' "${_PG_RES:-unknown}"
+    printf 'pid_guard_backend=%s\n' "${_PG_BE:-}"
     printf 'pid_guard_uids=%s\n' "$_PG_UIDS"
     printf 'pid_guard_comms=%s\n' "$_PG_COMMS"
     # 规则命中多少个进程（0 = 规则没匹配到任何进程，通常说明配置写错了）

@@ -137,7 +137,10 @@ def parse_btf_module(path):
 
 
 def kmi_of(path):
-    name = os.path.basename(path)
+    norm = path.replace("\\", "/")
+    if "/pid_guard/" in norm or norm.startswith("lib/pid_guard/"):
+        return os.path.basename(os.path.dirname(norm))
+    name = os.path.basename(norm)
     if name.startswith("susfs_guard_lkm-"):
         name = name[len("susfs_guard_lkm-"):]
     return name[:-3] if name.endswith(".ko") else name
@@ -163,12 +166,19 @@ def main(argv):
         tmpdir = tempfile.mkdtemp(prefix="layout-", dir="/tmp")
         with zipfile.ZipFile(args.zip) as zf:
             names = [n for n in zf.namelist()
-                     if n.startswith("lib/fork/susfs_guard_lkm-") and n.endswith(".ko")]
+                     if (n.startswith("lib/fork/susfs_guard_lkm-") or n.startswith("lib/pid_guard/"))
+                     and n.endswith(".ko")]
             if not names:
-                print("FAIL 包内没有 fork KO: %s" % args.zip)
+                print("FAIL 包内没有 fork / pid_guard KO: %s" % args.zip)
                 return 1
             for name in names:
-                out = os.path.join(tmpdir, os.path.basename(name))
+                if name.startswith("lib/pid_guard/"):
+                    kdir = os.path.dirname(name).split("/")[-1]
+                    sub = os.path.join(tmpdir, "pid_guard", kdir)
+                    os.makedirs(sub, exist_ok=True)
+                    out = os.path.join(sub, os.path.basename(name))
+                else:
+                    out = os.path.join(tmpdir, os.path.basename(name))
                 with open(out, "wb") as fh, zf.open(name) as src:
                     fh.write(src.read())
                 targets.append(out)

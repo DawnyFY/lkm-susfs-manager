@@ -60,6 +60,10 @@ function tabFromHash(): TabId {
 }
 
 const current = computed(() => TABS.find((x) => x.id === tab.value)?.comp);
+const isChristmas = computed(() => {
+  const now = new Date();
+  return now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26;
+});
 const noKsu = ref(!hasKsu());
 const pillClass = computed(() => {
   switch (pillKind()) {
@@ -127,7 +131,7 @@ onMounted(async () => {
     <header class="topbar">
       <div class="brand-text">
         <h1>LKM SUSFS管理器</h1>
-        <p>{{ t("app.subtitle") }}</p>
+        <p>{{ t("app.subtitle") }}<span v-if="isChristmas" class="xmas-tag">{{ t("app.christmas") }}</span></p>
       </div>
       <div :class="pillClass"><i class="pill-dot" aria-hidden="true" />{{ pillText }}</div>
     </header>

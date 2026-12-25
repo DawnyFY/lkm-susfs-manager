@@ -13,9 +13,16 @@ SYSMOD="$TMP/sysmod"
 PROCMOD="$TMP/proc_modules"
 HIDE="$TMP/hide_modules"
 ARGS="$TMP/ksud.args"
-mkdir -p "$MOD/config" "$MOD/state" "$MOD/lib/pid_guard/6.6" "$SYSMOD" "$TMP/bin"
+mkdir -p "$MOD/config" "$MOD/state" \
+    "$MOD/lib/pid_guard/android12-5.10" "$MOD/lib/pid_guard/android13-5.10" \
+    "$MOD/lib/pid_guard/android13-5.15" "$MOD/lib/pid_guard/android14-5.15" \
+    "$MOD/lib/pid_guard/android15-6.6" "$SYSMOD" "$TMP/bin"
 cp "$REPO/pid_guard.sh" "$MOD/pid_guard.sh"
-: > "$MOD/lib/pid_guard/6.6/generic_pid_guard.ko"
+: > "$MOD/lib/pid_guard/android12-5.10/generic_pid_guard.ko"
+: > "$MOD/lib/pid_guard/android13-5.10/generic_pid_guard.ko"
+: > "$MOD/lib/pid_guard/android13-5.15/generic_pid_guard.ko"
+: > "$MOD/lib/pid_guard/android14-5.15/generic_pid_guard.ko"
+: > "$MOD/lib/pid_guard/android15-6.6/generic_pid_guard.ko"
 : > "$PROCMOD"
 : > "$HIDE"
 : > "$ARGS"
@@ -110,11 +117,18 @@ chk "缺 ko 日志有说明" "$(loghas 'no ko for KMI')" "yes"
 reset
 chk "首次加载 返回 0" "$(run 1 android15-6.6)" "0"
 chk "首次加载 结果 ok" "$(status)" "ok"
-chk "首次加载 走 6.6 的 ko" "$(grep -c 'lib/pid_guard/6.6/generic_pid_guard.ko' "$ARGS")" "1"
-chk "首次加载 传递三个参数" "$(grep -c 'target_uids=99000-99999 target_comms=probe-\*,canProbe\*,ivecheck\* exclude_comms=nqiunativecheck' "$ARGS")" "1"
+chk "首次加载 走 android15-6.6 的 ko" "$(grep -c 'lib/pid_guard/android15-6.6/generic_pid_guard.ko' "$ARGS")" "1"
+chk "首次加载 传递四个参数（含 backend_mode=auto）" "$(grep -c 'target_uids=99000-99999 target_comms=probe-\*,canProbe\*,ivecheck\* exclude_comms=nqiunativecheck backend_mode=auto' "$ARGS")" "1"
 chk "首次加载 写隐藏列表" "$(hide_has)" "yes"
 chk "首次加载 日志记录已加载" "$(loghas 'pid_guard 已加载')" "yes"
 chk "首次加载 不再重复 ksud 的原话" "$(loghas 'Loaded kernel module')" "no"
+
+# 5b. 5.10 / 5.15 精确按完整 KMI 区分（绝不合并）
+for pair_kmi in android12-5.10 android13-5.10 android13-5.15 android14-5.15; do
+    reset
+    chk "精确 KMI $pair_kmi 返回 0" "$(run 1 "$pair_kmi")" "0"
+    chk "精确 KMI $pair_kmi 命中专属 ko" "$(grep -c "lib/pid_guard/$pair_kmi/generic_pid_guard.ko" "$ARGS")" "1"
+done
 
 # 6. 同一份配置再次 apply：幂等，不重复 insmod
 reset
@@ -201,6 +215,24 @@ chk "enabled 非法被拒绝" "$(setpg 'enabled=2
 target_uids=99000
 target_comms=probe-*
 exclude_comms=')" "rejected: enabled must be 0 or 1"
+for bm in auto fp kretprobe; do
+    chk "写入口放行合法 backend_mode=$bm" "$(setpg "enabled=1
+target_uids=99000
+target_comms=probe-*
+exclude_comms=
+backend_mode=$bm")" "saved"
+done
+chk "写入口拒绝非法 backend_mode" "$(setpg 'enabled=1
+target_uids=99000
+target_comms=probe-*
+exclude_comms=
+backend_mode=bogus')" "rejected: backend_mode must be auto, fp, or kretprobe"
+reset
+printf 'enabled=1\ntarget_uids=99000\ntarget_comms=probe-*\nexclude_comms=\nbackend_mode=bogus\n' > "$MOD/config/pid_guard.conf"
+rm -f "$MOD/state/pid_guard.status" "$MOD/load.log" "$MOD/state/pid_guard.conf_hash"
+env PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android15-6.6 >/dev/null 2>&1
+chk "读取侧拒绝非法 backend_mode" "$(status)" "bad_conf"
 
 # 9b. 过宽通配符拒绝（写入口 pid_guard_ctl.sh 与读取侧 pid_guard.sh）
 for bad_pos in '*a*' 'probe**' 'p*obe'; do

@@ -5,6 +5,7 @@
   "nav.log": "",
   "nav.about": "",
   "app.subtitle": "",
+  "app.christmas": "",
   "app.detecting": "",
   "app.badge.paused": "",
   "app.badge.apply_failed": "",
@@ -300,5 +301,10 @@
   "pid.rules.wildcard_broad": "",
   "pid.rules.uids_invalid": "",
   "pid.rules.excludes_invalid": "",
-  "pid.rules.comms_invalid": ""
+  "pid.rules.comms_invalid": "",
+  "pid.backend": "",
+  "pid.rules.backend_mode": "",
+  "pid.rules.backend_auto": "",
+  "pid.rules.backend_fp": "",
+  "pid.rules.backend_kretprobe": ""
 }

@@ -7,7 +7,16 @@ import { parseKV } from "../bridge";
 import { normalizeCsv, pidConfBuild, validatePidComms, validatePidExcludes, validatePidUids } from "../ini";
 import { mergeStatus, runSerial, setBanner, state, withBusy } from "../store";
 
-const form = reactive({ enabled: false, uids: "", comms: "", excludes: "" });
+const form = reactive({
+  enabled: false,
+  uids: "",
+  comms: "",
+  excludes: "",
+  backendMode: "auto" as "auto" | "fp" | "kretprobe",
+});
+function parseBackendMode(v?: string): "auto" | "fp" | "kretprobe" {
+  return v === "fp" || v === "kretprobe" ? v : "auto";
+}
 const ready = ref(false);
 // 仅在用户主动切换为开启且目标为空时填入建议值，避免 bootstrap 加载时静默篡改表单
 const PG_SUGGEST = { uids: "99000-99999", comms: "probe-*,canProbe*,ivecheck*", excludes: "nqiunativecheck" };
@@ -46,6 +55,7 @@ async function bootstrap(): Promise<void> {
       form.uids = kv.target_uids || "";
       form.comms = kv.target_comms || "";
       form.excludes = kv.exclude_comms || "";
+      form.backendMode = parseBackendMode(kv.backend_mode);
       mergeStatus(status);
     });
   } catch (e) {
@@ -93,6 +103,7 @@ async function doSave(): Promise<void> {
         uids,
         comms,
         excludes,
+        backend_mode: form.backendMode,
       });
       // 写入前由 pid_guard_ctl.sh 校验：非法值返回 rejected:，旧配置不会被覆盖
       const out = await pgSave(text);
@@ -129,6 +140,7 @@ async function doRefresh(): Promise<void> {
       form.uids = kv.target_uids || "";
       form.comms = kv.target_comms || "";
       form.excludes = kv.exclude_comms || "";
+      form.backendMode = parseBackendMode(kv.backend_mode);
       mergeStatus(status);
     } catch (e) {
       setBanner("err", (e as Error).message);
@@ -158,6 +170,9 @@ async function doRefresh(): Promise<void> {
       </div>
       <div class="stat" :class="{ bad: st.pid_guard_result && st.pid_guard_result !== 'ok' && st.pid_guard_result !== 'unloaded' && st.pid_guard_result !== 'skipped' }">
         <b>{{ t("pid.result") }}</b><span>{{ RESULT[st.pid_guard_result] || st.pid_guard_result || "—" }}</span>
+      </div>
+      <div class="stat">
+        <b>{{ t("pid.backend") }}</b><span class="mono">{{ st.pid_guard_backend || "—" }}</span>
       </div>
       <div class="stat span-all">
         <b>{{ t("pid.matches") }}</b><span class="mono">{{ st.pid_guard_comms || "—" }}</span>
@@ -190,6 +205,14 @@ async function doRefresh(): Promise<void> {
         <div class="field">
           <label>{{ t("pid.rules.excludes") }}</label>
           <input v-model="form.excludes" type="text" :placeholder="t('pid.rules.excludes_ph')" />
+        </div>
+        <div class="field">
+          <label>{{ t("pid.rules.backend_mode") }}</label>
+          <select v-model="form.backendMode">
+            <option value="auto">{{ t("pid.rules.backend_auto") }}</option>
+            <option value="fp">{{ t("pid.rules.backend_fp") }}</option>
+            <option value="kretprobe">{{ t("pid.rules.backend_kretprobe") }}</option>
+          </select>
         </div>
         <p class="hint">{{ t("pid.rules.hint") }}</p>
         <div class="btn-row">

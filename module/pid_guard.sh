@@ -288,6 +288,8 @@ ENABLED=$(conf_get enabled)
 UIDS=$(conf_get target_uids)
 COMMS=$(conf_get target_comms)
 EXCLUDES=$(conf_get exclude_comms)
+BACKEND_MODE=$(conf_get backend_mode)
+[ -n "$BACKEND_MODE" ] || BACKEND_MODE=auto
 case "$ENABLED" in 1) ;; *) ENABLED=0 ;; esac
 
 # 关闭态不要求目标非空：出厂默认就是 enabled=0 + 空目标，不能每次都报配置被拒绝
@@ -300,6 +302,10 @@ pg_value_ok "$UIDS"     || pg_reject "target_uids 含非法字符/空项/空格"
 pg_uids_ok "$UIDS"      || pg_reject "target_uids 只能是数字或 数字-数字"
 pg_value_ok "$COMMS"    || pg_reject "target_comms 含非法字符/空项/空格"
 pg_value_ok "$EXCLUDES" || pg_reject "exclude_comms 含非法字符/空项/空格"
+case "$BACKEND_MODE" in
+    auto|fp|kretprobe) ;;
+    *) pg_reject "backend_mode 只能是 auto / fp / kretprobe" ;;
+esac
 case "$UIDS$EXCLUDES" in *'*'*) pg_reject "UID/排除项不允许 *" ;; esac
 case ",$COMMS," in
     *",*,"*|*",**,"*) pg_reject "目标 comm 的 * 只能作后缀，不能是裸 *" ;;
@@ -319,6 +325,24 @@ if [ -n "$PG_BAD" ]; then
 fi
 
 KMI_FULL=${1:-}
+case "$KMI_FULL" in
+    android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12|android17-6.18) ;;
+    *)
+        if [ -n "$KMI_FULL" ]; then
+            echo "pid_guard: unsupported KMI $KMI_FULL" >> "$LOG"
+            write_status no_ko "$KMI_FULL" "" 0
+            exit 0
+        fi
+        # 未传入完整 KMI 时，优先复用 kmi.sh 的 select_kmi（含 5.10/5.15 SDK 消歧），
+        # 绝不跨 Android 大版本混用 KO（如把 android13-5.15 装进 android14-5.15）
+        _pg_rel=$(sed -n 's/^release=//p' "$STATE/real_uname.txt" 2>/dev/null | head -n 1)
+        [ -n "$_pg_rel" ] || _pg_rel=$(uname -r 2>/dev/null)
+        if [ -f "$MODDIR/kmi.sh" ] && [ -f "$MODDIR/kmis" ] && [ -n "$_pg_rel" ]; then
+            . "$MODDIR/kmi.sh"
+            KMI_FULL=$(select_kmi "$_pg_rel" "$MODDIR" 2>/dev/null || true)
+        fi
+        ;;
+esac
 SHORT=""
 case "$KMI_FULL" in
     android12-5.10|android13-5.10) SHORT=5.10 ;;
@@ -328,15 +352,10 @@ case "$KMI_FULL" in
     android16-6.12) SHORT=6.12 ;;
     android17-6.18) SHORT=6.18 ;;
 esac
-if [ -z "$SHORT" ]; then
-    # uname -r 可能已被 spoof_uname 伪装，优先读 real_uname.txt 里的真实内核版本
-    _pg_rel=$(sed -n 's/^release=//p' "$STATE/real_uname.txt" 2>/dev/null | head -n 1)
-    [ -n "$_pg_rel" ] || _pg_rel=$(uname -r 2>/dev/null)
-    SHORT=$(printf '%s' "$_pg_rel" | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')
-fi
-KO="$MODDIR/lib/pid_guard/$SHORT/generic_pid_guard.ko"
-if [ ! -f "$KO" ]; then
-    echo "pid_guard: no ko for KMI $KMI_FULL ($SHORT)" >> "$LOG"
+KO=""
+[ -n "$KMI_FULL" ] && KO="$MODDIR/lib/pid_guard/$KMI_FULL/generic_pid_guard.ko"
+if [ -z "$KO" ] || [ ! -f "$KO" ]; then
+    echo "pid_guard: no ko for KMI ${KMI_FULL:-unknown} (${SHORT:-unknown})" >> "$LOG"
     write_status no_ko "$KMI_FULL" "$SHORT" 0
     exit 0
 fi
@@ -389,13 +408,15 @@ if [ "$PG_LOADER" = "ksud" ]; then
     "$KSUD" insmod "$KO" \
       target_uids="$UIDS" \
       target_comms="$COMMS" \
-      exclude_comms="$EXCLUDES" >> "$LOG" 2>&1
+      exclude_comms="$EXCLUDES" \
+      backend_mode="$BACKEND_MODE" >> "$LOG" 2>&1
     rc=$?
 else
     insmod "$KO" \
       target_uids="$UIDS" \
       target_comms="$COMMS" \
-      exclude_comms="$EXCLUDES" >> "$LOG" 2>&1
+      exclude_comms="$EXCLUDES" \
+      backend_mode="$BACKEND_MODE" >> "$LOG" 2>&1
     rc=$?
 fi
 if [ "$rc" -ne 0 ] || ! loaded; then
@@ -408,7 +429,7 @@ echo "$HASH" > "$STATE/pid_guard.conf_hash" 2>/dev/null
 _pg_be=$(cat "$SYS_MOD/$MODNAME/parameters/backend" 2>/dev/null || true)
 # 不用 ksud 的原话：ksud insmod 自己会输出「Loaded kernel module: <path>」，
 # 再打一遍日志里就是两行一模一样的内容
-log "[i] pid_guard 已加载（KMI $SHORT，backend=${_pg_be:-unknown}，参数已生效）"
+log "[i] pid_guard 已加载（KMI $KMI_FULL，backend=${_pg_be:-unknown}，mode=$BACKEND_MODE，参数已生效）"
 hide_self
 # 先写 ok 再统计命中进程数：避免开机高负载 /proc 扫描被外层 timeout 截断导致 status 停在旧值
 write_status ok "$KMI_FULL" "$SHORT" 0 "" "$_pg_be"

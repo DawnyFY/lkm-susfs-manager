@@ -30,12 +30,14 @@
     "lib/fork/susfs_guard_lkm-android15-6.6.ko": "0c8af2803593772d6deb5ed9dd419f325ac16d6349f6918e86a5daa4f66fde84",
     "lib/fork/susfs_guard_lkm-android16-6.12.ko": "1c27885c0924a6a632a1aa1acb29c054220fa83d0bfe09392711f35f8109c080",
     "lib/fork/susfs_guard_lkm-android17-6.18.ko": "960e8659dd73f77e71af91fe90553a72980d7d50c4983040851c003cd93220fb",
-    "lib/pid_guard/5.10/generic_pid_guard.ko": "64128a229efccf90c10c62699353665767d83232e5a584a2550e76c59f669006",
-    "lib/pid_guard/5.15/generic_pid_guard.ko": "532ba425e91a11ca860022f70c33bc12031b92b4ab22f660f694612c0bc26f9b",
-    "lib/pid_guard/6.1/generic_pid_guard.ko": "bff0b0ba19f7713c696a510b2cc1f78998bf1a898191d574d0440cddef541eaf",
-    "lib/pid_guard/6.12/generic_pid_guard.ko": "1fb121f186c618ff203c03317a5e3234abe32cbfb8b26b738217ec3ecbb23e61",
-    "lib/pid_guard/6.18/generic_pid_guard.ko": "9ee0a8d08518f7b98709862ab6c57ce5ecf14317cd8d478cb810b20f7a2d913b",
-    "lib/pid_guard/6.6/generic_pid_guard.ko": "83e2f36c981bf470079c0f0c1fb77e461b1ab037634781e83041d89da8390085"
+    "lib/pid_guard/android12-5.10/generic_pid_guard.ko": "bcc805a64066bc1702c04f809a5112d4a42fc820b774d26d659c153263c03897",
+    "lib/pid_guard/android13-5.10/generic_pid_guard.ko": "909a674fab914cfb5339fecb5d698ef031400722e8ae61324b5db5bda52624fe",
+    "lib/pid_guard/android13-5.15/generic_pid_guard.ko": "e37d29288a2791e19985310bcb73d1dd7d710be40a5291a685a28cc58af42064",
+    "lib/pid_guard/android14-5.15/generic_pid_guard.ko": "dc4fa143d61f667ed7daa2d1fb43fdb8e44d2050f50b0ff7af4b021edebea5c7",
+    "lib/pid_guard/android14-6.1/generic_pid_guard.ko": "455ebdfd833faddad1d4817079b4ac49e3a33e758e556a74fea6f4ced74ee8a4",
+    "lib/pid_guard/android15-6.6/generic_pid_guard.ko": "3d1cb16f88f28d0a8b9d41d229a903f56198191300d0aa35a1b776d04ea1516c",
+    "lib/pid_guard/android16-6.12/generic_pid_guard.ko": "a98aa35230ceefb5194875b2eaebbf3a6a41ef687df27ec0151a4998df69e24a",
+    "lib/pid_guard/android17-6.18/generic_pid_guard.ko": "d5e111e912fe0426f52836b12346c1f66bd2764ed79728e15f1e31923264e4d5"
   },
   "license": "GPL-2.0",
   "components": [
@@ -75,24 +77,28 @@
     {
       "name": "Probe PID Guard LKM",
       "files": [
-        "lib/pid_guard/5.10/generic_pid_guard.ko",
-        "lib/pid_guard/5.15/generic_pid_guard.ko",
-        "lib/pid_guard/6.1/generic_pid_guard.ko",
-        "lib/pid_guard/6.12/generic_pid_guard.ko",
-        "lib/pid_guard/6.18/generic_pid_guard.ko",
-        "lib/pid_guard/6.6/generic_pid_guard.ko"
+        "lib/pid_guard/android12-5.10/generic_pid_guard.ko",
+        "lib/pid_guard/android13-5.10/generic_pid_guard.ko",
+        "lib/pid_guard/android13-5.15/generic_pid_guard.ko",
+        "lib/pid_guard/android14-5.15/generic_pid_guard.ko",
+        "lib/pid_guard/android14-6.1/generic_pid_guard.ko",
+        "lib/pid_guard/android15-6.6/generic_pid_guard.ko",
+        "lib/pid_guard/android16-6.12/generic_pid_guard.ko",
+        "lib/pid_guard/android17-6.18/generic_pid_guard.ko"
       ],
       "author": "1stDawn (this project)",
       "repository": "bundled: source/generic_pid_guard/",
       "license": "GPL-2.0",
       "modified": "self-developed, not derived from upstream; built per KMI with DDK images",
       "assets_sha256": {
-        "lib/pid_guard/5.10/generic_pid_guard.ko": "64128a229efccf90c10c62699353665767d83232e5a584a2550e76c59f669006",
-        "lib/pid_guard/5.15/generic_pid_guard.ko": "532ba425e91a11ca860022f70c33bc12031b92b4ab22f660f694612c0bc26f9b",
-        "lib/pid_guard/6.1/generic_pid_guard.ko": "bff0b0ba19f7713c696a510b2cc1f78998bf1a898191d574d0440cddef541eaf",
-        "lib/pid_guard/6.12/generic_pid_guard.ko": "1fb121f186c618ff203c03317a5e3234abe32cbfb8b26b738217ec3ecbb23e61",
-        "lib/pid_guard/6.18/generic_pid_guard.ko": "9ee0a8d08518f7b98709862ab6c57ce5ecf14317cd8d478cb810b20f7a2d913b",
-        "lib/pid_guard/6.6/generic_pid_guard.ko": "83e2f36c981bf470079c0f0c1fb77e461b1ab037634781e83041d89da8390085"
+        "lib/pid_guard/android12-5.10/generic_pid_guard.ko": "bcc805a64066bc1702c04f809a5112d4a42fc820b774d26d659c153263c03897",
+        "lib/pid_guard/android13-5.10/generic_pid_guard.ko": "909a674fab914cfb5339fecb5d698ef031400722e8ae61324b5db5bda52624fe",
+        "lib/pid_guard/android13-5.15/generic_pid_guard.ko": "e37d29288a2791e19985310bcb73d1dd7d710be40a5291a685a28cc58af42064",
+        "lib/pid_guard/android14-5.15/generic_pid_guard.ko": "dc4fa143d61f667ed7daa2d1fb43fdb8e44d2050f50b0ff7af4b021edebea5c7",
+        "lib/pid_guard/android14-6.1/generic_pid_guard.ko": "455ebdfd833faddad1d4817079b4ac49e3a33e758e556a74fea6f4ced74ee8a4",
+        "lib/pid_guard/android15-6.6/generic_pid_guard.ko": "3d1cb16f88f28d0a8b9d41d229a903f56198191300d0aa35a1b776d04ea1516c",
+        "lib/pid_guard/android16-6.12/generic_pid_guard.ko": "a98aa35230ceefb5194875b2eaebbf3a6a41ef687df27ec0151a4998df69e24a",
+        "lib/pid_guard/android17-6.18/generic_pid_guard.ko": "d5e111e912fe0426f52836b12346c1f66bd2764ed79728e15f1e31923264e4d5"
       },
       "source_directory": "source/generic_pid_guard",
       "license_file": "LICENSE-GPL-2.0"

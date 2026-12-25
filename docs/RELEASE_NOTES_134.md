@@ -1,6 +1,6 @@
 # LKM SUSFS管理器 v1.3.4
 
-> 产物 45,219,045 B / `814936e591e3b8cf8f754231832c2d14937314eb2e4729a4b27cfcf4a5ab9fda` / manifest `b5f43948…`（69 文件）
+> 产物 45,452,418 B / `8543ef4edb2c429c9fd94687f004069944925cd81a2bbe9db39ce8c336c91fe9` / manifest `14824ec2…`（71 文件）
 
 1.3.4 包含多项核心修复与能力升级：修掉与另一套 SUSFS LKM 共存重启、「保存并应用」慢、功能不受支持被误报成规则失败、加载 `EACCES(13)` 无诊断证据及描述停在「等待应用规则」等问题；新增 fork LKM 的 `proc_view` 视图层、应用 UID 检测阻断（`priority_uid_filter`）、外部存储目录隐藏（`hidden_apps`）与全屏应用选择器；独立版 `generic_pid_guard` 升级为 `sys_call_table` FP Hook（零 kretprobe 开销）并补齐开机自动应用；同步完成保存/应用深度提速与 WebUI 修复。
 
@@ -121,8 +121,14 @@ SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname �
 ## 改进：PID 隐藏（`generic_pid_guard`）升级为 `sys_call_table` FP Hook
 
 - 独立版 `generic_pid_guard.ko` 从 `kretprobe __arm64_sys_getppid` 升级为 **`sys_call_table[__NR_getppid]` 函数指针替换 + O(1) 快速拒绝路径**（`uid_min/uid_max` + 128 位 `comm[0]` 位图，零运行时 `strlen` 与 `kretprobe` 跳板），兼容 64 位与 AArch32 compat 槽位，不可用时自动回退 `kretprobe`。
-- 6 套 KO（`5.10 / 5.15 / 6.1 / 6.6 / 6.12 / 6.18`）均经固定 digest DDK 镜像重建，全部未定义符号来自 `Module.symvers`，继续支持 `ksud insmod` / 系统 `insmod` 独立加载；新增 `0440` `backend` 参数（`idle` / `fp` / `kretprobe`）。
-- 15U 真机 20 万次计时实测：`getppid()/getpid()` 从 `3.54×`（`+1,300 ns`）降至 **`1.13×`（`+65~69 ns`，开销降 95%）**。
+- **全 8 套精确 KMI**（`android12-5.10` ～ `android17-6.18`）独立构建：修复此前合并为 6 个短版本号目录导致的 `android13-5.10`（`struct module` `exit` 偏移差 24 B）与 `android14-5.15`（`struct module` 差 64 B、SCS 不一致写 `x18`、`task_struct.cred/comm` 与 `stack_canary` 差 104 B，导致第三方应用大面积崩溃/打不开）ABI 错位；全部 KO 经固定 digest DDK 镜像重建并逐一通过 `Module.symvers`、`struct module` 布局、SCS、`task_struct` 偏移与 CFI 交叉校验，继续支持 `ksud insmod` / 系统 `insmod` 独立加载。
+- [pid_guard.sh](module/pid_guard.sh) 按完整 KMI 精确匹配（无参数时复用 `kmi.sh` 的 `select_kmi` 与 SDK 消歧），绝不跨 Android 大版本混用；`customize.sh` 升级清理旧 6 套短版本号目录；[check_module_layout.py](tools/check_module_layout.py) 的 `--zip` 模式现同时校验 8 套 fork KO 与 8 套 `pid_guard` KO（共 16 套）。
+- **装载期 ABI 自检、CFI 校验与 `backend_mode` 回退开关**：
+  - `generic_pid_guard.c` 新增 `pg_verify_task_layout()`：挂接钩子前以 `copy_from_kernel_nofault` 校验 `current->real_cred == current->cred`、`uid/euid/fsuid == 0`、`comm` 合法 ASCII，不符直接拒绝加载；
+  - `gp_arm_fp()` 核对原函数身份（`__arm64_sys_getppid` / `.cfi_jt`），6.1+ kCFI 内核校验 `*(u32*)(old - 4) == *(u32*)(wrapper - 4)`（native 与 compat 均检），5.10/5.15 LLVM CFI 内核确认表项为 `.cfi_jt`，不匹配时自动回退至 `kretprobe`；
+  - `gp_wrap_getppid()` / `gp_wrap_compat_getppid()` 对 `orig` 函数指针增加空指针保护（返回 `-ENOSYS`）；
+  - 新增 `0440` `backend`（`idle` / `fp` / `kretprobe`）与 `0440` `backend_mode`（`auto` / `fp` / `kretprobe`，默认 `auto`），WebUI「PID 隐藏」页新增「Hook 模式」下拉与「Hook 后端」状态卡，`ctl.sh` 同步返回 `pid_guard_backend`。
+- QEMU PID Guard 验证（`-cpu max` 开启 PAC+BTI）：`android14-6.1`、`android15-6.6`、`android16-6.12`、`android17-6.18` 全部通过（`fp` 模式、kCFI 校验、`kretprobe` 模式、卸载恢复与零 fault），另 8/8 二进制完成布局/SCS/偏移/CFI 交叉核对；15U 真机（`android15-6.6`）冷启动与 20 万次计时实测：`getppid()/getpid()` 从 `3.54×`（`+1,300 ns`）降至 **`1.13×`（`+65~69 ns`，开销降 95%）**。
 - 修复 PID 隐藏开机自动应用缺口：`load.sh` 内核已就绪分支补调、`pid_guard.sh` 先落盘 `ok` 状态再扫 `/proc`（单次 `grep + awk` 将统计耗时压至 `<1s`）、`boot-completed.sh` / `service.sh` 独立兜底。
 - 收紧 PID 隐藏 `target_comms` 通配符策略（内核 `parse_list`、`pid_guard_ctl.sh`、`pid_guard.sh`、`WebUI` 四端一致）：`*` 仅限单个尾部通配，前缀长度 `4–15`、含 `>= 3` 个字母数字，并拒绝 `com`/`org`/`net`/`app`/`android`/`system`/`vendor`/`zygote`/`kworker`/`init`/`binder`/`media`/`thread`/`surface` 等泛用前缀；同步校验倒序/越界 UID 范围。
 - **发布前全面审计修复**：
@@ -135,12 +141,13 @@ SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname �
 ## 其他
 
 - 保存/应用深度提速：`strip_comment`、`is_detection_app_path`、`cfg_ensure_missing_keys`、`cfg_preserve_stats`、`set_bundle` 切段与同步改用零 fork 纯 shell 实现，同次 boot 支持安全命中快速路径，`save_apply` 直接返回实时内核开关状态免去前端二次 `status`。
-- WebUI 体验优化与修复：修复 `prop-live` 状态行错位、长路径横向溢出、配置脏态提示与底部固定保存栏、顶栏状态呼吸点与执行中进度条、`reset_defaults` / `watchdog_minutes` / `doctor` / `compat` 等老功能专项维护。
+- WebUI 体验优化与修复：修复 `prop-live` 状态行错位、长路径横向溢出、配置脏态提示与底部固定保存栏、顶栏状态呼吸点与执行中进度条、`reset_defaults` / `watchdog_minutes` / `doctor` / `compat` 等老功能专项维护；新增圣诞节 WebUI 彩蛋（12 月 24–26 日顶栏副标题旁显示「🎄 圣诞快乐 / 🎄 Merry Christmas」）。
 - 配置备份的历史快照以前只存 `config.ini` + `sus_path.txt`，现在覆盖全部 10 个配置文件（含 `prop_spoof.conf`），
   一次误写把规则文件清空后仍可完整恢复。
-- QEMU 矩阵（8 个 KMI × 16 项断言）与真机 6.6 加载验证见 `docs/qemu-matrix-134/`。
+- QEMU 矩阵（8 个 KMI × 16 项断言）与真机 6.6 加载验证见 `docs/qemu-matrix-134/`；`generic_pid_guard` QEMU 验证脚本位于 `tools/qemu/pid_guard/`。
 
 ## 已知限制
 
-- 除 6.6 外 7 个 KMI 只有 QEMU 证据，没有真机加载记录。
+- 除 6.6 外 7 个 KMI 没有真机加载记录（fork LKM 全部 8 个 KMI 已通过 QEMU 矩阵；`generic_pid_guard` 的 6.1/6.6/6.12/6.18 已通过 QEMU 验证，全 8 个 KMI 已通过二进制布局/SCS/偏移/CFI 交叉核对）。
 - `kernel_bl_hide` / `prop_spoof` 只在 fork LKM 上可用；官方 LKM 下会明确提示「不可用」并跳过。
+- `backend_mode=kretprobe` 会带来较明显的 `getppid()` 计时开销，仅建议在 `fp` 不兼容的内核上使用。

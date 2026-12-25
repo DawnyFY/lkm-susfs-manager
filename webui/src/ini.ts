@@ -137,7 +137,9 @@ export function pidConfBuild(base: {
   uids: string;
   comms: string;
   excludes: string;
+  backend_mode?: "auto" | "fp" | "kretprobe";
 }): string {
+  const mode = base.backend_mode === "fp" || base.backend_mode === "kretprobe" ? base.backend_mode : "auto";
   return (
     [
       "# Probe PID Guard（可选组件，默认关闭；打开后开机自动加载）",
@@ -149,6 +151,8 @@ export function pidConfBuild(base: {
       "target_comms=" + base.comms,
       "# never match these comms",
       "exclude_comms=" + base.excludes,
+      "# hook backend: auto, fp, or kretprobe",
+      "backend_mode=" + mode,
     ].join("\n") + "\n"
   );
 }

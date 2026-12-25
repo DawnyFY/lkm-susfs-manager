@@ -5,6 +5,7 @@
   "nav.log": "日志",
   "nav.about": "关于",
   "app.subtitle": "自动匹配内核 · 规则管理",
+  "app.christmas": "🎄 圣诞快乐",
   "app.detecting": "检测中",
   "app.badge.paused": "已暂停自动加载",
   "app.badge.apply_failed": "应用失败",
@@ -300,5 +301,10 @@
   "pid.rules.wildcard_broad": "通配前缀过宽：{token}（长度 4–15、含 3 个字母数字，且不能用 com./android 等泛用前缀）",
   "pid.rules.uids_invalid": "UID 规则无效：{token}（仅支持数字或起止递增的 数字-数字，最多 16 项）",
   "pid.rules.excludes_invalid": "排除 comm 无效：{token}（不支持 *、空格、空项或特殊符号）",
-  "pid.rules.comms_invalid": "目标 comm 无效：{token}（含非法字符或空项）"
+  "pid.rules.comms_invalid": "目标 comm 无效：{token}（含非法字符或空项）",
+  "pid.backend": "Hook 后端",
+  "pid.rules.backend_mode": "Hook 模式",
+  "pid.rules.backend_auto": "自动（优先 FP，不兼容回退 kretprobe）",
+  "pid.rules.backend_fp": "仅 FP（sys_call_table，低开销）",
+  "pid.rules.backend_kretprobe": "仅 kretprobe（兼容回退）"
 }

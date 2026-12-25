@@ -201,17 +201,13 @@ fi
 if command -v find >/dev/null 2>&1; then
     _extra_kos=""
     _known_kmis="android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18"
-    _known_pg="5.10 5.15 6.1 6.6 6.12 6.18"
     for _ko in $(find "$MODPATH/lib" -type f -name '*.ko' 2>/dev/null); do
         _rel=${_ko#"$MODPATH"/}
         _keep=0
         for _k in $_known_kmis; do
             case "$_rel" in
-                "lib/susfs_guard_lkm-$_k.ko"|"lib/fork/susfs_guard_lkm-$_k.ko") _keep=1 ;;
+                "lib/susfs_guard_lkm-$_k.ko"|"lib/fork/susfs_guard_lkm-$_k.ko"|"lib/pid_guard/$_k/generic_pid_guard.ko") _keep=1 ;;
             esac
-        done
-        for _p in $_known_pg; do
-            [ "$_rel" = "lib/pid_guard/$_p/generic_pid_guard.ko" ] && _keep=1
         done
         if [ "$_keep" = "0" ]; then
             rm -f "$_ko"
