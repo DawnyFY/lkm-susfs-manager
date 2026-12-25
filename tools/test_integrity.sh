@@ -64,7 +64,7 @@ printf "echo evil\n" >> "$MOD/apply.sh"
 _cf_gate >/dev/null 2>&1; chk "闸门拦截被改文件" "$?" "1"
 
 chk "post-fs-data 有闸门" "$(grep -c "_cf_gate" "$REPO/post-fs-data.sh")" "1"
-chk "boot-completed 有闸门" "$(grep -c "_cf_gate" "$REPO/boot-completed.sh")" "1"
+chk "boot-completed 有闸门" "$(grep -c "_cf_gate" "$REPO/boot-completed.sh")" "2"
 chk "load 有闸门" "$(grep -c "_cf_gate" "$REPO/load.sh")" "1"
 chk "apply 拒绝执行" "$(grep -c "拒绝应用规则" "$REPO/apply.sh")" "1"
 chk "apply.sh 调用 _cf_run" "$(grep -c "_cf_run" "$REPO/apply.sh")" "1"

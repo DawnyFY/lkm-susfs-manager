@@ -37,7 +37,7 @@
   "config.hide_sus_mnts": "隐藏 SUS 挂载点（非 root 进程）",
   "config.avc_spoof": "AVC 日志伪装",
   "config.priority_uid_filter": "受保护应用 UID 检测阻断",
-  "config.priority_uid_filter.hint": "点击打开全屏应用选择器。生效后 app 通过 getpriority/setpriority/ioprio_get/ioprio_set 探测所选应用 UID 返回 -EINVAL；官方与 fork 的 v2.4.0-r8 LKM 均支持。清空选择并应用会清除内核名单。",
+  "config.priority_uid_filter.hint": "点击打开全屏应用选择器。生效后 app 通过 getpriority/setpriority/ioprio_get/ioprio_set 探测所选应用 UID 返回 -EINVAL；官方与 fork 的 v2.4.0-r8+ LKM 均支持。清空选择并应用会清除内核名单。",
   "config.replace_rules": "应用时清理旧规则",
   "config.replace_rules.0": "只追加",
   "config.replace_rules.1": "仅本模块上次写入",
@@ -84,7 +84,7 @@
   "pid.rules.uids": "目标 UID / 范围",
   "pid.rules.comms": "目标 comm（* 后缀）",
   "pid.rules.excludes": "排除 comm",
-  "pid.rules.hint": "出厂默认关闭，开启后开机自动加载，保存即生效。",
+  "pid.rules.hint": "出厂默认关闭，开启后开机自动加载，保存即生效。通配符 * 仅限末尾，前缀至少 4 字符（含 3 个字母数字）且不能使用 com./android 等泛用前缀。",
   "log.title": "运行日志",
   "log.empty": "暂无日志",
   "about.intro": "把 LKM 自动匹配、加载、规则配置和 WebUI 收进同一个模块。",
@@ -168,7 +168,7 @@
   "wizard.kmi.force": "强制指定 KMI（可留空）",
   "wizard.kmi.none": "模块内没有可选的 KMI 列表",
   "wizard.hide.title": "隐藏项",
-  "wizard.hide.desc": "推荐档建议保持开启（出厂默认只有 hide_sus_mnts 是开的，另两项打开后可减少 AVC 日志与 loop 痕迹）。谨慎档默认关，需要时再勾。",
+  "wizard.hide.desc": "推荐档建议保持开启（sus 挂载与 KSU loop 痕迹隐藏）；avc_spoof 等谨慎项默认关闭，需要时再勾。",
   "wizard.path.title": "隐藏路径",
   "wizard.path.desc": "勾选要加入 sus_path 的路径（只列设备上真实存在且还没加入的）。/data/adb 若与 NeoZygisk 冲突请到配置页删掉。",
   "wizard.path.added": "已加入",
@@ -295,5 +295,10 @@
   "config.dirty": "有未保存更改",
   "config.saved_in": "已保存并应用（{s}s）",
   "app_picker.clear_sel": "清空已选",
-  "app_picker.more": "加载更多（剩余 {n} 个）"
+  "app_picker.more": "加载更多（剩余 {n} 个）",
+  "pid.rules.wildcard_pos": "无效通配符：{token}（* 只能出现在末尾且只能有一个）",
+  "pid.rules.wildcard_broad": "通配前缀过宽：{token}（长度 4–15、含 3 个字母数字，且不能用 com./android 等泛用前缀）",
+  "pid.rules.uids_invalid": "UID 规则无效：{token}（仅支持数字或起止递增的 数字-数字，最多 16 项）",
+  "pid.rules.excludes_invalid": "排除 comm 无效：{token}（不支持 *、空格、空项或特殊符号）",
+  "pid.rules.comms_invalid": "目标 comm 无效：{token}（含非法字符或空项）"
 }

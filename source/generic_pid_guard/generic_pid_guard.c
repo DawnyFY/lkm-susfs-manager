@@ -22,6 +22,7 @@
 #include <linux/version.h>
 #include <linux/atomic.h>
 #include <linux/compiler.h>
+#include <linux/ctype.h>
 #include <linux/delay.h>
 #include <linux/limits.h>
 #include <linux/mm.h>
@@ -47,6 +48,8 @@
 #define MAX_UID_RANGES 16
 #define MAX_COMMS 16
 #define COMM_LEN TASK_COMM_LEN
+#define PG_WILDCARD_MIN_LEN 4
+#define PG_WILDCARD_MIN_ALNUM 3
 
 /* AArch32 EABI __NR_getppid */
 #define PG_NR_COMPAT_GETPPID 64
@@ -120,7 +123,7 @@ MODULE_PARM_DESC(target_comms, "comma-separated comm prefixes with optional *");
 
 static char param_excludes[256] = "";
 module_param_string(exclude_comms, param_excludes, sizeof(param_excludes), 0440);
-MODULE_PARM_DESC(exclude_comms, "comma-separated comm prefixes never matched");
+MODULE_PARM_DESC(exclude_comms, "comma-separated exact comms never matched (wildcards disallowed)");
 
 static char param_backend[16] = "idle";
 module_param_string(backend, param_backend, sizeof(param_backend), 0440);
@@ -226,8 +229,43 @@ static __always_inline bool char_in_mask(u8 c, u64 lo, u64 hi)
 	return true;
 }
 
+static bool pg_wildcard_prefix_ok(const char *s, size_t len)
+{
+	static const char * const generic_prefixes[] = {
+		"com", "org", "net", "app", "android", "system",
+		"vendor", "zygote", "kworker", "init", "binder",
+		"media", "thread", "surface",
+	};
+	char base[TASK_COMM_LEN];
+	size_t i, alnum = 0, blen;
+
+	if (len < PG_WILDCARD_MIN_LEN || len >= TASK_COMM_LEN)
+		return false;
+	for (i = 0; i < len; i++) {
+		unsigned char c = (unsigned char)s[i];
+
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		    (c >= '0' && c <= '9'))
+			alnum++;
+		base[i] = (char)tolower(c);
+	}
+	if (alnum < PG_WILDCARD_MIN_ALNUM)
+		return false;
+	blen = len;
+	while (blen > 0 && (base[blen - 1] == '.' || base[blen - 1] == '_' ||
+			    base[blen - 1] == '-' || base[blen - 1] == '/' ||
+			    base[blen - 1] == ':'))
+		blen--;
+	base[blen] = '\0';
+	for (i = 0; i < ARRAY_SIZE(generic_prefixes); i++) {
+		if (!strcmp(base, generic_prefixes[i]))
+			return false;
+	}
+	return true;
+}
+
 static int parse_list(const char *s, struct pg_pat out[], int max,
-		      u64 *mask_lo, u64 *mask_hi)
+		      u64 *mask_lo, u64 *mask_hi, bool allow_wildcard)
 {
 	int n = 0;
 
@@ -237,6 +275,7 @@ static int parse_list(const char *s, struct pg_pat out[], int max,
 		const char *comma = strchr(s, ',');
 		size_t len = comma ? (size_t)(comma - s) : strlen(s);
 		bool prefix = false;
+		bool skip = false;
 
 		while (len && (*s == ' ' || *s == '\t')) {
 			s++;
@@ -244,14 +283,37 @@ static int parse_list(const char *s, struct pg_pat out[], int max,
 		}
 		while (len && (s[len - 1] == ' ' || s[len - 1] == '\t'))
 			len--;
-		if (len && s[len - 1] == '*') {
-			prefix = true;
-			len--;
+		if (len) {
+			if (!allow_wildcard) {
+				if (memchr(s, '*', len)) {
+					pr_warn("generic_pid_guard: ignoring wildcard in non-wildcard list '%.*s'\n",
+						(int)len, s);
+					skip = true;
+				}
+			} else if (s[len - 1] == '*') {
+				if (len == 1 || memchr(s, '*', len - 1)) {
+					pr_warn("generic_pid_guard: ignoring invalid wildcard '%.*s'\n",
+						(int)len, s);
+					skip = true;
+				} else {
+					prefix = true;
+					len--;
+					if (len >= TASK_COMM_LEN || !pg_wildcard_prefix_ok(s, len)) {
+						pr_warn("generic_pid_guard: ignoring overly broad wildcard '%.*s*'\n",
+							(int)len, s);
+						skip = true;
+					}
+				}
+			} else if (memchr(s, '*', len)) {
+				pr_warn("generic_pid_guard: ignoring invalid wildcard '%.*s'\n",
+					(int)len, s);
+				skip = true;
+			}
 		}
-		if (len >= TASK_COMM_LEN)
+		if (!skip && len >= TASK_COMM_LEN)
 			len = TASK_COMM_LEN - 1;
 		/* Empty pattern (including bare "*") matches nothing. */
-		if (len) {
+		if (!skip && len) {
 			memcpy(out[n].str, s, len);
 			out[n].str[len] = '\0';
 			out[n].len = (u8)len;
@@ -391,20 +453,20 @@ static unsigned long pg_phys_from_virt(unsigned long addr, int *err)
 		goto fail;
 
 	p4d = p4d_offset(pgd, addr);
-	if (p4d_none(*p4d) || p4d_bad(*p4d))
-		goto fail;
 #if defined(p4d_leaf)
 	if (p4d_leaf(*p4d))
 		return __p4d_to_phys(*p4d) + (addr & ~P4D_MASK);
 #endif
+	if (p4d_none(*p4d) || p4d_bad(*p4d))
+		goto fail;
 
 	pud = pud_offset(p4d, addr);
-	if (pud_none(*pud) || pud_bad(*pud))
-		goto fail;
 #if defined(pud_leaf)
 	if (pud_leaf(*pud))
 		return __pud_to_phys(*pud) + (addr & ~PUD_MASK);
 #endif
+	if (pud_none(*pud) || pud_bad(*pud))
+		goto fail;
 
 	pmd = pmd_offset(pud, addr);
 #if defined(pmd_leaf)
@@ -660,9 +722,9 @@ static int __init gp_init(void)
 
 	n_uid_ranges = parse_uids(param_uids);
 	n_comms = parse_list(param_comms, comms, MAX_COMMS,
-			     &comm_first_lo, &comm_first_hi);
+			     &comm_first_lo, &comm_first_hi, true);
 	n_excludes = parse_list(param_excludes, excludes, MAX_COMMS,
-				&excl_first_lo, &excl_first_hi);
+				&excl_first_lo, &excl_first_hi, false);
 	pr_info("generic_pid_guard: ranges=%d comms=%d excludes=%d\n",
 		n_uid_ranges, n_comms, n_excludes);
 

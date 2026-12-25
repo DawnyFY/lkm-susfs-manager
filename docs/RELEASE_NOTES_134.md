@@ -1,9 +1,8 @@
 # LKM SUSFS管理器 v1.3.4
 
-> 产物 44,994,889 B / `c17d90b19d8a2395b6b20a5a37e5d4906138c9ec564bd68f8ea26e07a2bdc2a8` / manifest `d777c84b…`（69 文件）
+> 产物 45,219,045 B / `814936e591e3b8cf8f754231832c2d14937314eb2e4729a4b27cfcf4a5ab9fda` / manifest `b5f43948…`（69 文件）
 
-1.3.4 修五类问题：**与另一套 SUSFS LKM 共存导致的无限重启**、**「保存并应用」慢**、
-**功能不受支持被误报成规则失败**、**加载失败看不出原因**，以及**首页「加载并应用」后一直显示待应用**。
+1.3.4 包含多项核心修复与能力升级：修掉与另一套 SUSFS LKM 共存重启、「保存并应用」慢、功能不受支持被误报成规则失败、加载 `EACCES(13)` 无诊断证据及描述停在「等待应用规则」等问题；新增 fork LKM 的 `proc_view` 视图层、应用 UID 检测阻断（`priority_uid_filter`）、外部存储目录隐藏（`hidden_apps`）与全屏应用选择器；独立版 `generic_pid_guard` 升级为 `sys_call_table` FP Hook（零 kretprobe 开销）并补齐开机自动应用；同步完成保存/应用深度提速与 WebUI 修复。
 
 ## 修：功能不受支持被当成「规则下发失败」
 
@@ -81,7 +80,7 @@ SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname �
 把这些文件视图也改写：
 
 | 文件 | 钩子 |
-||---|---|
+|---|---|
 | `/proc/version` | `version_proc_show`（release 段替换，编译器信息与构建时间原样保留） |
 | `/proc/sys/kernel/osrelease` | `proc_do_uts_string`（整行替换） |
 | `/proc/version_signature` | 该内核存在时才挂；不存在则自动跳过 |
@@ -99,9 +98,23 @@ SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname �
 - 即便这三个文件都改了，检测方仍可从 `/sys/kernel/notes`、模块列表等交叉判断，
   目标是**读数一致**，不是不可检测。
 
+## 同步上游 LKM 至 `v2.4.0-r9` 并重编 8 套 fork KO
+
+- 官方 `lib/susfs_guard_lkm-*.ko`（8 个 KMI）与 `source/upstream-lkm/` 源码基线同步至上游 `inforcqb/susfs4ksu-for-lkm` **`v2.4.0-r9`**（commit `a1c23f8`，`susfs_insmod` 哈希未变）。
+- 本地 4 份补丁（`0001..0004`）已干净变基到 `v2.4.0-r9`（`--fuzz=0` 零偏移），并经固定 digest DDK 镜像重建 8 套 fork KO、重算 8 份 `lib/symbols/*.symbols`。
+- 纳入上游 `v2.4.0-r9` 全部修复：
+  - **`#270` (`619f297`)**：`hk_inline` 通过 `stop_machine` break-before-make 清除 BTI guard 位，修复 `uname` 伪装触发的 BTI panic/重启循环；
+  - **`#272` (`a1c23f8`)**：`susfs_q_name_has()` / `lsm_hook` 的 `kallsyms_lookup()` 缓冲扩大至 `KSYM_SYMBOL_LEN`，修复 6.1–6.18 内核栈金丝雀被覆写崩溃；
+  - **`86a65c9`**：6.18 下通过 `ksu_patch_text` fixmap 写入 `.data..ro_after_init` 中的 `saved_command_line` / `saved_boot_config` 并带回滚；
+  - **`75eed1c`**：kprobe 跳过时清除 `PSTATE.BTYPE`，修复 `show_mountinfo` 跳过时的 `Oops - BTI`；6.18 `create_commit=0` 时不再强依赖 `done_path_create`；
+  - **`a27476e`**：即使启用 inline lookup/open 面，仍始终挂载 `sus_path` 的名称/元数据 LSM 钩子；
+  - **`e006cc5`**：6.18 下改为探测 `show_map` / `show_smap`（替代被 LTO 内联的 `show_map_vma`）；
+  - **`417e3b1`**：5.10 BTF 缺失 `file_operations` 时扫描定位 `sel_handle_status_ops.open`；
+  - **`f033154` / `d9cb5e1` / `599d7aa` / `af87ccd`**：`create_gate` 传 `LOOKUP_CREATE`（去掉 `LOOKUP_EXCL`）、raw-probe 注销复位后端状态、自隐藏 `/proc/stub_debug` 与 `/proc/stub_selftest`、stub 允许路径 LR 恢复与自检 CFI thunk 兼容。
+
 ## 新：应用 UID 检测阻断、外部存储目录隐藏与全屏应用选择器
 
-- 新增 `priority_uid_filter`（依赖 v2.4.0-r8 `/proc/susfs_priority_uid`）：对所选应用的 UID 调用 `getpriority/setpriority/ioprio_get/ioprio_set` 返回 `-EINVAL`。
+- 新增 `priority_uid_filter`（依赖 v2.4.0-r8+ `/proc/susfs_priority_uid`，随包 `v2.4.0-r9`）：对所选应用的 UID 调用 `getpriority/setpriority/ioprio_get/ioprio_set` 返回 `-EINVAL`。
 - 新增 `hidden_apps`：通过 SUSFS `sus_path` 隐藏所选应用在 `/sdcard/Android/{data,obb,media}` 与 `/data/media/0/Android/{data,obb,media}` 下的目录（保护用户既有 `sus_path*.txt` 规则）。
 - 新增全屏 `AppPicker` 应用选择器：支持应用图标/标签/包名搜索、一键清空、显示系统应用切换（未开时仍保留已选系统应用）、已选置顶与分批渐进渲染。
 
@@ -111,6 +124,13 @@ SUSFS 的 `spoof_uname` 只改写 `uname(2)` 的返回缓冲，全局 utsname �
 - 6 套 KO（`5.10 / 5.15 / 6.1 / 6.6 / 6.12 / 6.18`）均经固定 digest DDK 镜像重建，全部未定义符号来自 `Module.symvers`，继续支持 `ksud insmod` / 系统 `insmod` 独立加载；新增 `0440` `backend` 参数（`idle` / `fp` / `kretprobe`）。
 - 15U 真机 20 万次计时实测：`getppid()/getpid()` 从 `3.54×`（`+1,300 ns`）降至 **`1.13×`（`+65~69 ns`，开销降 95%）**。
 - 修复 PID 隐藏开机自动应用缺口：`load.sh` 内核已就绪分支补调、`pid_guard.sh` 先落盘 `ok` 状态再扫 `/proc`（单次 `grep + awk` 将统计耗时压至 `<1s`）、`boot-completed.sh` / `service.sh` 独立兜底。
+- 收紧 PID 隐藏 `target_comms` 通配符策略（内核 `parse_list`、`pid_guard_ctl.sh`、`pid_guard.sh`、`WebUI` 四端一致）：`*` 仅限单个尾部通配，前缀长度 `4–15`、含 `>= 3` 个字母数字，并拒绝 `com`/`org`/`net`/`app`/`android`/`system`/`vendor`/`zygote`/`kworker`/`init`/`binder`/`media`/`thread`/`surface` 等泛用前缀；同步校验倒序/越界 UID 范围。
+- **发布前全面审计修复**：
+  - `proc_view.c`：修复 `/proc/sys/kernel/osrelease` 在 EOF 读取（`*lenp==0`）时死循环与 `<rel>\n\n` 双换行问题，改为自定义 `param_ops` 自动去尾换行并支持写空清空。
+  - `spoof_prop.c`：修正 `prop_spoof.conf` 读取路径漏写 `/modules/` 导致用户覆盖值失效；`prop_record_ok()` 名称上限升至 64 字节（修复 41 字节 `boot_patch` 并防越界读）；修复并发解析竞态、删键残留与日志判断恒真。
+  - `apply.sh` / `load.sh` / `ctl.sh` / `common.sh`：禁止跨 boot 走快速路径（修复冷启动漏下发规则）；`save_apply` 补齐 `apply_fails` 与 `clear_boot_guard`；`load_guard_begin` 单次加载仅计 1 次；修复 `prop_targets_set` toybox `sed` 误删字母 `t`、`apply_proc_view` 覆写 `real_uname.txt`、`effect_verified` 误判 `records=-1`、`auto_load=0` 下 PID Guard 开机兜底不可达、`customize.sh` 升级丢失 `force_bl_unlocked`、`hidden_apps` 删除失败留孤儿与陈旧 inode 刷新、`validate_config_file` 单引号校验及 `doctor_scan` 规则同步。
+  - `WebUI`：修复顶栏「已关闭」误亮绿灯与内置 SUSFS 误判；`save_apply` 过滤原始协议文本并锚定 `/^saved$/m`；`PidTab` 自动规范化逗号空格、校验三项输入并在重载失败后刷新状态；`Wizard` 回放保留现有配置并修正文案；修复 `StatusTab` `marker` 显示与完整性异常圆点、`AboutTab` 版本文案与外链 `target="_blank"`、`.btn.danger` 优先级与长路径换行。
+  - `provenance.json`：GPL-2.0 内核模块 `license_file` 修正指向 `LICENSE-GPL-2.0`。
 
 ## 其他
 

@@ -67,6 +67,7 @@ kmalloc_order_trace
 kmem_cache_alloc_trace
 kmemdup_nul
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 kvfree_call_rcu

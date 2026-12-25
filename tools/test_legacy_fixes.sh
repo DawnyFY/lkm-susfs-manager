@@ -19,7 +19,7 @@ chk "M1 旧写法已消失" "$(grep -c "^        printf 'ok=1'\$" "$C")" "0"
 
 # M1b：签名含 LKM 状态
 chk "M1b 签名含 LKM" "$(grep -c '_sig_lkm=1' "$C")" "1"
-chk "M1b 签名格式三字段" "$(grep -c "printf '%s|%s|%s' \"\$_sig_bid\"" "$C")" "1"
+chk "M1b 签名格式四字段（含 manager_name）" "$(grep -c "printf '%s|%s|%s|%s' \"\$_sig_bid\"" "$C")" "1"
 
 # M3：status 输出该字段
 # 曾经是 2：早期 prop_spoof_bundle 也输出一次。该分支收敛后 status 只输出一次，

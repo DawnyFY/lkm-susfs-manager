@@ -1,7 +1,8 @@
 Subject: [PATCH 2/4] build: GCC warn_unused_result compatibility
 
---- a/kernel/susfs_uname_phys.c	2026-12-19 20:59:54.522486400 +0800
-+++ b/kernel/susfs_uname_phys.c	2026-12-19 20:59:54.785526100 +0800
+diff -ruN a/kernel/susfs_uname_phys.c b/kernel/susfs_uname_phys.c
+--- a/kernel/susfs_uname_phys.c	2026-12-17 12:53:49.000000000 +0800
++++ b/kernel/susfs_uname_phys.c	2026-12-24 18:02:17.152524010 +0800
 @@ -34,8 +34,9 @@
  			       values->release, SUSFS_UNAME_LEN);
  	if (uncopied && stop_on_fault)

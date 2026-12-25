@@ -124,7 +124,7 @@ describe("PID reload feedback", () => {
     expect(store.state.banner.kind).toBe("err");
     expect(store.state.banner.text).toContain(detail || t("status.command_failed", { code: result.code }));
     expect(banner.mock.calls.some(([kind]) => kind === "ok")).toBe(false);
-    expect(api.getPidBundle).toHaveBeenCalledTimes(1);
+    expect(api.getPidBundle).toHaveBeenCalledTimes(2);
     expect(store.state.busy).toBe(false);
     expect((button(wrapper, "common.save").element as HTMLButtonElement).disabled).toBe(false);
   });

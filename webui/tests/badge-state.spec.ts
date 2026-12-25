@@ -16,12 +16,14 @@ describe("状态徽章", () => {
     expect(pillKind()).toBe("detecting");
   });
 
-  it("SUSFS 未就绪或 LKM 未加载时是 off", () => {
+  it("SUSFS 未就绪或 LKM 未加载时是 off；内置 SUSFS 不误判为 off", () => {
     state.loaded = true;
     state.status = { susfs_kernel: "none" };
     expect(pillKind()).toBe("off");
     state.status = { susfs_kernel: "lkm", lkm_present: "0" };
     expect(pillKind()).toBe("off");
+    state.status = { susfs_kernel: "builtin", lkm_present: "0", integrity: "ok", apply_result: "success", autoload: "ok" };
+    expect(pillKind()).toBe("running");
   });
 
   it("完整性异常优先于应用失败", () => {

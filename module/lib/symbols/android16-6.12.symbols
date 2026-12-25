@@ -67,6 +67,7 @@ kfree
 kmalloc_caches
 kmemdup_nul
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 kvfree_call_rcu

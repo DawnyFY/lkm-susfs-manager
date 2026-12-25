@@ -1,20 +1,20 @@
 # FORK：上游 LKM 的 fork 计划（1.3.3 起）
 
-> 状态：已基于上游 `v2.4.0-r8` 源码 + 本项目 4 个补丁重编 8 个 KMI 的 fork KO；
+> 状态：已基于上游 `v2.4.0-r9` 源码 + 本项目 4 个补丁重编 8 个 KMI 的 fork KO；
 > 源码、补丁与基线校验见 `source/upstream-lkm/VENDORED.md`。
 
 ## 为什么 fork
 
 三件事逼出来的：
 
-1. **上游不导出符号**：`v2.4.0-r8` 的 `__ksymtab` 为空，别的模块无法复用它的 loop / uname / try_umount 实现
+1. **上游不导出符号**：`v2.4.0-r9` 的 `__ksymtab` 为空，别的模块无法复用它的 loop / uname / try_umount 实现
 2. **管理器自带 `ksu_susfs` ABI 不符时能力腰斩**：这三条命令只有 supercall 通道
 3. **`avc_spoof` 改 scontext 会被检测器判「审计被改写」** —— 只有改内核侧「不产生记录」才能根治
 
 ## 许可与合规
 
 - 上游 GPL-2.0，fork 仍是 GPL-2.0；`source/upstream-lkm/LICENSE` 原样保留
-- 发布二进制时源码在仓库同版本可查；`provenance.json` 需记录「fork 自 v2.4.0-r8 + 补丁列表」
+- 发布二进制时源码在仓库同版本可查；`provenance.json` 需记录「fork 自 v2.4.0-r9 + 补丁列表」
 - 补丁文件本身也随仓库分发，便于他人复现构建
 
 ## 补丁规划（每条一个 commit，便于 rebase）

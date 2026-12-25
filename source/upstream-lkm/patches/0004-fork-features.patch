@@ -1,13 +1,13 @@
-Subject: [PATCH 4/4] fork features: kernel_bl_hide + prop_spoof + proc_view (rebased onto v2.4.0-r8)
+Subject: [PATCH 4/4] fork features: kernel_bl_hide + prop_spoof + proc_view (rebased onto v2.4.0-r9)
 
 diff -ruN a/kernel/Makefile b/kernel/Makefile
---- a/kernel/Makefile	2026-12-19 21:00:01.189382000 +0800
-+++ b/kernel/Makefile	2026-12-19 21:00:01.221445600 +0800
+--- a/kernel/Makefile	2026-12-25 00:30:34.673338330 +0800
++++ b/kernel/Makefile	2026-12-24 18:02:17.000000000 +0800
 @@ -23,6 +23,10 @@
                kallrecon/lib/symbol.o kallrecon/lib/slide.o kallrecon/lib/fastboot.o \
                kallrecon/lib/hint.o kallrecon/lib/variant.o kallrecon/lib/anchor.o
  
-+# local fork features (rebased onto v2.4.0-r8)
++# local fork features (rebased onto v2.4.0-r9)
 +susfs_guard_lkm-objs += bl_hide.o spoof_prop.o proc_view.o
 +KASAN_SANITIZE := n
 +
@@ -16,7 +16,7 @@ diff -ruN a/kernel/Makefile b/kernel/Makefile
  
 diff -ruN a/kernel/bl_hide.c b/kernel/bl_hide.c
 --- a/kernel/bl_hide.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/bl_hide.c	2026-12-19 21:00:01.223445600 +0800
++++ b/kernel/bl_hide.c	2026-12-24 18:02:17.000000000 +0800
 @@ -0,0 +1,229 @@
 +// SPDX-License-Identifier: GPL-2.0
 +#include <linux/module.h>
@@ -250,7 +250,7 @@ diff -ruN a/kernel/bl_hide.c b/kernel/bl_hide.c
 \ No newline at end of file
 diff -ruN a/kernel/bl_hide.h b/kernel/bl_hide.h
 --- a/kernel/bl_hide.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/bl_hide.h	2026-12-19 21:00:01.225447100 +0800
++++ b/kernel/bl_hide.h	2026-12-24 18:02:17.000000000 +0800
 @@ -0,0 +1,5 @@
 +#ifndef SUSFS_BL_HIDE_H
 +#define SUSFS_BL_HIDE_H
@@ -259,8 +259,8 @@ diff -ruN a/kernel/bl_hide.h b/kernel/bl_hide.h
 +#endif
 diff -ruN a/kernel/bl_hide_dt.h b/kernel/bl_hide_dt.h
 --- a/kernel/bl_hide_dt.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/bl_hide_dt.h	2026-12-19 21:00:01.226445200 +0800
-@@ -0,0 +1,67 @@
++++ b/kernel/bl_hide_dt.h	2026-12-25 00:30:13.869349200 +0800
+@@ -0,0 +1,68 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +#ifndef SUSFS_BL_HIDE_DT_H
 +#define SUSFS_BL_HIDE_DT_H
@@ -302,17 +302,18 @@ diff -ruN a/kernel/bl_hide_dt.h b/kernel/bl_hide_dt.h
 +        for (i = 0; i + klen + 1 < len; i++) {
 +            size_t start, end, oldlen, shift;
 +
++            if (i > 0 && !bl_dt_is_space(buf[i - 1]))
++                continue;
 +            if (memcmp(buf + i, key, klen) || buf[i + klen] != 0x3d)
 +                continue;
 +            start = i + klen + 1;
 +            for (end = start; end < len && !bl_dt_is_space(buf[end]); end++)
 +                ;
 +            if (end <= start)
-+                break;
-+            /* 值没有在本窗口内结束：无法安全改写，放弃这一条。
-+             * 旧实现直接把 len 当整值处理，这就是分块读错位的根因。 */
++                continue;
++            /* 值没有在本窗口内结束：无法安全改写，跳过这一处。 */
 +            if (end >= len)
-+                break;
++                continue;
 +            oldlen = end - start;
 +            if (vlen == oldlen) {
 +                memcpy(buf + start, val, vlen);
@@ -322,7 +323,7 @@ diff -ruN a/kernel/bl_hide_dt.h b/kernel/bl_hide_dt.h
 +                memmove(buf + start + vlen, buf + end, len - end);
 +                memset(buf + len - shift, 0x20, shift);
 +            }
-+            break;
++            i = start;
 +        }
 +    }
 +}
@@ -330,7 +331,7 @@ diff -ruN a/kernel/bl_hide_dt.h b/kernel/bl_hide_dt.h
 +#endif
 diff -ruN a/kernel/bl_hide_rewrite.h b/kernel/bl_hide_rewrite.h
 --- a/kernel/bl_hide_rewrite.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/bl_hide_rewrite.h	2026-12-19 21:00:01.227445000 +0800
++++ b/kernel/bl_hide_rewrite.h	2026-12-24 18:02:17.000000000 +0800
 @@ -0,0 +1,73 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +#ifndef SUSFS_BL_HIDE_REWRITE_H
@@ -407,8 +408,8 @@ diff -ruN a/kernel/bl_hide_rewrite.h b/kernel/bl_hide_rewrite.h
 +#endif
 diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 --- a/kernel/proc_view.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/proc_view.c	2026-12-19 21:00:01.227952700 +0800
-@@ -0,0 +1,302 @@
++++ b/kernel/proc_view.c	2026-12-25 00:30:13.820741500 +0800
+@@ -0,0 +1,380 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * proc_view：让 /proc/version、/proc/sys/kernel/osrelease、/proc/version_signature
@@ -441,6 +442,70 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +static char pv_ver[PV_MAX] = "";     /* 伪装 version */
 +static bool pv_version_ok, pv_osrel_ok, pv_vsig_ok;
 +/* 诊断用：最近一次 /proc/version 改写看到的长度 */
++
++static void pv_trim_inplace(char *s)
++{
++    size_t len, start = 0;
++
++    len = strlen(s);
++    while (start < len && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n'))
++        start++;
++    if (start)
++        memmove(s, s + start, len - start + 1);
++    len = strlen(s);
++    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n'))
++        s[--len] = '\0';
++}
++
++static int pv_str_set(char *dst, const char *val)
++{
++    size_t len;
++    const char *p = val ? val : "";
++
++    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
++        p++;
++    len = strlen(p);
++    while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t' || p[len - 1] == '\r' || p[len - 1] == '\n'))
++        len--;
++    if (len >= PV_MAX)
++        return -ENOSPC;
++    mutex_lock(&pv_lock);
++    if (len)
++        memcpy(dst, p, len);
++    dst[len] = '\0';
++    mutex_unlock(&pv_lock);
++    return 0;
++}
++
++static int pv_str_get(char *buf, const char *src)
++{
++    int n;
++
++    mutex_lock(&pv_lock);
++    n = scnprintf(buf, PAGE_SIZE, "%s\n", src);
++    mutex_unlock(&pv_lock);
++    return n;
++}
++
++static int pv_rel_set(const char *val, const struct kernel_param *kp)
++{
++    return pv_str_set(pv_rel, val);
++}
++
++static int pv_rel_get(char *buf, const struct kernel_param *kp)
++{
++    return pv_str_get(buf, pv_rel);
++}
++
++static int pv_ver_set(const char *val, const struct kernel_param *kp)
++{
++    return pv_str_set(pv_ver, val);
++}
++
++static int pv_ver_get(char *buf, const struct kernel_param *kp)
++{
++    return pv_str_get(buf, pv_ver);
++}
 +
 +#if IS_ENABLED(CONFIG_KRETPROBES)
 +
@@ -520,19 +585,24 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +static int pv_uts_return(struct kretprobe_instance *ri, struct pt_regs *regs)
 +{
 +    struct pv_uts_ctx *c = (void *)ri->data;
++    char rel[PV_MAX];
 +    size_t n;
 +
-+    if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp)
++    /* On the EOF follow-up read (*ppos > 0), proc_do_uts_string sets *lenp = 0
++     * and returns 0. Never refill the buffer when *lenp == 0 or readers loop forever. */
++    if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp || *c->lenp == 0)
 +        return 0;
 +    if (!c->table || !c->table->procname || strcmp(c->table->procname, "osrelease"))
 +        return 0;
-+    if (!pv_rel[0]) return 0;
++    strscpy(rel, pv_rel, sizeof(rel));
++    pv_trim_inplace(rel);
++    if (!rel[0]) return 0;
 +    /* 形状必须与真内核一致："<release>\n"，长度不含 NUL ——
 +     * 带 NUL 或不带换行本身就是可识别的特征。 */
-+    n = strlen(pv_rel);
++    n = strlen(rel);
 +    if (n + 2 > c->cap)   /* 用入口处的容量判断，不能用返回时的 *lenp（那已是输出长度） */
 +        return 0;
-+    memcpy(c->buffer, pv_rel, n);
++    memcpy(c->buffer, rel, n);
 +    ((char *)c->buffer)[n] = '\n';
 +    *c->lenp = n + 1;
 +    return 0;
@@ -559,14 +629,18 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +    struct seq_file *m = c->seq;
 +    char src[PV_MAX * 2];
 +    char dst[PV_MAX * 2];
-+    size_t len, p = 0, out = 0;
++    char rel[PV_MAX];
++    size_t len, rlen, p = 0, out = 0;
 +    bool replaced = false;
 +
 +    if (regs_return_value(regs) || !m || seq_has_overflowed(m) || m->count <= c->start)
 +        return 0;
-+    if (!pv_rel[0]) return 0;
++    strscpy(rel, pv_rel, sizeof(rel));
++    pv_trim_inplace(rel);
++    rlen = strlen(rel);
++    if (!rlen) return 0;
 +    len = m->count - c->start;
-+    if (len >= sizeof(src) || len + strlen(pv_rel) + 2 >= sizeof(dst))
++    if (len >= sizeof(src) || len + rlen + 2 >= sizeof(dst))
 +        return 0;
 +    memcpy(src, m->buf + c->start, len);
 +    src[len] = 0;
@@ -579,9 +653,9 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +        while (p < len && src[p] != ' ' && src[p] != '\n') p++;
 +        tok_len = p - tok_start;
 +        if (tok_len && !replaced && pv_looks_like_release(src + tok_start, tok_len) &&
-+            out + strlen(pv_rel) + 1 < sizeof(dst)) {
-+            memcpy(dst + out, pv_rel, strlen(pv_rel));
-+            out += strlen(pv_rel);
++            out + rlen + 1 < sizeof(dst)) {
++            memcpy(dst + out, rel, rlen);
++            out += rlen;
 +            replaced = true;
 +        } else if (tok_len && out + tok_len + 1 < sizeof(dst)) {
 +            memcpy(dst + out, src + tok_start, tok_len);
@@ -666,13 +740,16 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +static int pv_status_get(char *buf, const struct kernel_param *kp)
 +{
 +    int n;
++    char rel[PV_MAX];
 +    mutex_lock(&pv_lock);
++    strscpy(rel, pv_rel, sizeof(rel));
++    pv_trim_inplace(rel);
 +#if IS_ENABLED(CONFIG_KRETPROBES)
 +    n = scnprintf(buf, PAGE_SIZE,
 +                  "enabled=%d version=%d osrelease=%d version_signature=%d missed=%u release=%s\n",
 +                  pv_active, pv_version_ok, pv_osrel_ok, pv_vsig_ok,
 +                  READ_ONCE(pv_version_probe.nmissed),
-+                  pv_rel[0] ? pv_rel : "-");
++                  rel[0] ? rel : "-");
 +#else
 +    n = scnprintf(buf, PAGE_SIZE, "enabled=0 unsupported=kretprobes\n");
 +#endif
@@ -681,12 +758,14 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +}
 +
 +static const struct kernel_param_ops pv_ops = { .set = pv_param_set, .get = pv_param_get };
++static const struct kernel_param_ops pv_rel_ops = { .set = pv_rel_set, .get = pv_rel_get };
++static const struct kernel_param_ops pv_ver_ops = { .set = pv_ver_set, .get = pv_ver_get };
 +static const struct kernel_param_ops pv_status_ops = { .get = pv_status_get };
 +module_param_cb(proc_view, &pv_ops, NULL, 0600);
 +MODULE_PARM_DESC(proc_view, "Rewrite /proc/version + osrelease views to match the uname spoof; default off");
-+module_param_string(proc_view_release, pv_rel, PV_MAX, 0600);
++module_param_cb(proc_view_release, &pv_rel_ops, NULL, 0600);
 +MODULE_PARM_DESC(proc_view_release, "release string returned by /proc/version and osrelease");
-+module_param_string(proc_view_version, pv_ver, PV_MAX, 0600);
++module_param_cb(proc_view_version, &pv_ver_ops, NULL, 0600);
 +MODULE_PARM_DESC(proc_view_version, "version string shown inside /proc/version parentheses");
 +module_param_cb(proc_view_status, &pv_status_ops, NULL, 0444);
 +
@@ -713,7 +792,7 @@ diff -ruN a/kernel/proc_view.c b/kernel/proc_view.c
 +}
 diff -ruN a/kernel/proc_view.h b/kernel/proc_view.h
 --- a/kernel/proc_view.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/proc_view.h	2026-12-19 21:00:01.229960800 +0800
++++ b/kernel/proc_view.h	2026-12-24 18:02:17.000000000 +0800
 @@ -0,0 +1,5 @@
 +#ifndef SUSFS_PROC_VIEW_H
 +#define SUSFS_PROC_VIEW_H
@@ -722,7 +801,7 @@ diff -ruN a/kernel/proc_view.h b/kernel/proc_view.h
 +#endif
 diff -ruN a/kernel/proc_view_rewrite.h b/kernel/proc_view_rewrite.h
 --- a/kernel/proc_view_rewrite.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/proc_view_rewrite.h	2026-12-19 21:00:01.230967200 +0800
++++ b/kernel/proc_view_rewrite.h	2026-12-24 18:02:17.000000000 +0800
 @@ -0,0 +1,118 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +/* /proc/version 行改写：纯函数，内核与宿主机单测共用同一份实现。
@@ -844,8 +923,8 @@ diff -ruN a/kernel/proc_view_rewrite.h b/kernel/proc_view_rewrite.h
 +#endif /* SUSFS_PROC_VIEW_REWRITE_H */
 diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 --- a/kernel/spoof_prop.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/spoof_prop.c	2026-12-19 21:00:01.232964900 +0800
-@@ -0,0 +1,532 @@
++++ b/kernel/spoof_prop.c	2026-12-25 00:30:13.846767600 +0800
+@@ -0,0 +1,558 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/* Kernel-side property rewriting - see spoof_prop.h for why this is done in the page cache. */
 +#include <linux/kernel.h>
@@ -928,31 +1007,32 @@ diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 +struct prop_rule {
 +	const char *name;
 +	const char *key;
++	const char *def_value;
 +	char value[96];		/* room for a 64-char sha256 digest */
 +};
 +
 +static struct prop_rule prop_rules[] = {
-+	{ "ro.boot.verifiedbootstate",		"verifiedbootstate",	"green"		},
-+	{ "ro.boot.flash.locked",		"flash.locked",		"1"		},
-+	{ "ro.boot.vbmeta.device_state",	"vbmeta.device_state",	"locked"	},
-+	{ "ro.boot.device_state",		"device_state",		"locked"	},
++	{ "ro.boot.verifiedbootstate",		"verifiedbootstate",	"green",	"green"		},
++	{ "ro.boot.flash.locked",		"flash.locked",		"1",		"1"		},
++	{ "ro.boot.vbmeta.device_state",	"vbmeta.device_state",	"locked",	"locked"	},
++	{ "ro.boot.device_state",		"device_state",		"locked",	"locked"	},
 +	/* dm-verity status per partition, which an unlocked device reports as 2 ("not verified"). */
-+	{ "partition.system.verified",		"partition_verified",	"1"		},
-+	{ "partition.vendor.verified",		"partition_verified",	"1"		},
-+	{ "partition.product.verified",		"partition_verified",	"1"		},
-+	{ "partition.system_ext.verified",	"partition_verified",	"1"		},
-+	{ "partition.odm.verified",		"partition_verified",	"1"		},
++	{ "partition.system.verified",		"partition_verified",	"1",		"1"		},
++	{ "partition.vendor.verified",		"partition_verified",	"1",		"1"		},
++	{ "partition.product.verified",		"partition_verified",	"1",		"1"		},
++	{ "partition.system_ext.verified",	"partition_verified",	"1",		"1"		},
++	{ "partition.odm.verified",		"partition_verified",	"1",		"1"		},
 +	/* Alignment with the certificate the keystore layer signs.  Empty value = not configured,
 +	 * leave the property alone: a stack that publishes nothing must not get invented values. */
-+	{ "ro.boot.vbmeta.digest",			"vbmeta.digest",	"" },
-+	{ "ro.build.version.security_patch",		"security_patch",	"" },
-+	{ "ro.vendor.build.security_patch",		"vendor_patch",		"" },
-+	{ "ro.bootimage.build.version.security_patch",	"boot_patch",		"" },
++	{ "ro.boot.vbmeta.digest",			"vbmeta.digest",	"", "" },
++	{ "ro.build.version.security_patch",		"security_patch",	"", "" },
++	{ "ro.vendor.build.security_patch",		"vendor_patch",		"", "" },
++	{ "ro.bootimage.build.version.security_patch",	"boot_patch",		"", "" },
 +	/* Device identity shown next to the certificate.  A keybox carries the manufacturer it was
 +	 * issued for in its RKP provisioning map, so a mismatch there is itself a finding. */
-+	{ "ro.product.manufacturer",		"manufacturer",		"" },
-+	{ "ro.product.vendor.manufacturer",	"manufacturer",		"" },
-+	{ "ro.product.odm.manufacturer",	"manufacturer",		"" },
++	{ "ro.product.manufacturer",		"manufacturer",		"", "" },
++	{ "ro.product.vendor.manufacturer",	"manufacturer",		"", "" },
++	{ "ro.product.odm.manufacturer",	"manufacturer",		"", "" },
 +};
 +
 +/* Property areas that can hold the boot surface.  Absent areas are simply skipped. */
@@ -1014,9 +1094,10 @@ diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 +	if (!prop_in_range(buf, size, name_off, 1) || buf[name_off] == 0)
 +		return false;
 +	{
-+		size_t name_len = strnlen((const char *)buf + name_off, 32);
++		size_t max_name = min_t(size_t, 64, (size_t)(size - name_off));
++		size_t name_len = strnlen((const char *)buf + name_off, max_name);
 +
-+		if (name_len == 0 || name_len >= 32)
++		if (name_len == 0 || name_len >= max_name)
 +			return false;
 +		if (!prop_in_range(buf, size, name_off, name_len + 1) || buf[name_off + name_len] != 0)
 +			return false;
@@ -1066,7 +1147,7 @@ diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 +}
 +
 +/* The module's own configuration dir first, then the integration file another stack writes. */
-+#define SPOOF_PROP_CFG		"/data/adb/susfs_allinone/config/prop_spoof.conf"
++#define SPOOF_PROP_CFG		"/data/adb/modules/susfs_allinone/config/prop_spoof.conf"
 +#define SPOOF_PROP_CFG_ALT	"/data/adb/blcompat/targets.conf"
 +
 +/* Flat "key = value" config.  Anything unparsable is ignored per key, so a typo in one line
@@ -1122,28 +1203,50 @@ diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 +			end[-1] = 0;
 +		if (!*k || !*v || strlen(v) >= sizeof(prop_rules[0].value))
 +			continue;
-+		for (i = 0; i < ARRAY_SIZE(prop_rules); i++) {
-+			/* No break: several properties share one config key (the three OEM
-+			 * manufacturer slots) and all of them have to receive the value. */
-+			if (!strcmp(k, prop_rules[i].key)) {
-+				/* 手写受限拷贝：strscpy 的变长版本会拉进 KASAN 拦截器 */
-+				size_t vi = 0;
++		{
++			bool matched = false;
 +
-+				while (v[vi] && vi + 1 < sizeof(prop_rules[i].value)) {
-+					prop_rules[i].value[vi] = v[vi];
-+					vi++;
++			for (i = 0; i < ARRAY_SIZE(prop_rules); i++) {
++				/* No break: several properties share one config key (the three OEM
++				 * manufacturer slots) and all of them have to receive the value. */
++				if (!strcmp(k, prop_rules[i].key)) {
++					/* 手写受限拷贝：strscpy 的变长版本会拉进 KASAN 拦截器 */
++					size_t vi = 0;
++
++					while (v[vi] && vi + 1 < sizeof(prop_rules[i].value)) {
++						prop_rules[i].value[vi] = v[vi];
++						vi++;
++					}
++					prop_rules[i].value[vi] = 0;
++					matched = true;
 +				}
-+				prop_rules[i].value[vi] = 0;
 +			}
++			if (matched)
++				SP_LOG("cfg %s = %s\n", k, v);
 +		}
-+		if (i)
-+			SP_LOG("cfg %s = %s\n", k, v);
 +	}
 +	kvfree(buf);
 +}
 +
++static void spoof_prop_reset_defaults(void)
++{
++	size_t i;
++
++	for (i = 0; i < ARRAY_SIZE(prop_rules); i++) {
++		const char *d = prop_rules[i].def_value ? prop_rules[i].def_value : "";
++		size_t vi = 0;
++
++		while (d[vi] && vi + 1 < sizeof(prop_rules[i].value)) {
++			prop_rules[i].value[vi] = d[vi];
++			vi++;
++		}
++		prop_rules[i].value[vi] = 0;
++	}
++}
++
 +static void spoof_prop_load_cfg(void)
 +{
++	spoof_prop_reset_defaults();
 +	spoof_prop_load_one(SPOOF_PROP_CFG_ALT);
 +	spoof_prop_load_one(SPOOF_PROP_CFG);
 +}
@@ -1282,9 +1385,11 @@ diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 +
 +	if (rc)
 +		return rc;
-+	if (spoof_prop_resolve())
-+		return -EOPNOTSUPP;	/* 该内核缺符号：整层不可用，写参数不会生效 */
 +	mutex_lock(&spoof_prop_lock);
++	if (spoof_prop_resolve()) {
++		mutex_unlock(&spoof_prop_lock);
++		return -EOPNOTSUPP;	/* 该内核缺符号：整层不可用，写参数不会生效 */
++	}
 +	if (enable)
 +		spoof_prop_last = spoof_prop_apply();
 +	else
@@ -1380,7 +1485,7 @@ diff -ruN a/kernel/spoof_prop.c b/kernel/spoof_prop.c
 +}
 diff -ruN a/kernel/spoof_prop.h b/kernel/spoof_prop.h
 --- a/kernel/spoof_prop.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/kernel/spoof_prop.h	2026-12-19 21:00:01.233965300 +0800
++++ b/kernel/spoof_prop.h	2026-12-24 18:02:17.000000000 +0800
 @@ -0,0 +1,17 @@
 +// SPDX-License-Identifier: GPL-2.0
 +#ifndef SUSFS_SPOOF_PROP_H
@@ -1400,8 +1505,8 @@ diff -ruN a/kernel/spoof_prop.h b/kernel/spoof_prop.h
 +
 +#endif
 diff -ruN a/kernel/susfs_main.c b/kernel/susfs_main.c
---- a/kernel/susfs_main.c	2026-12-19 21:00:01.190380700 +0800
-+++ b/kernel/susfs_main.c	2026-12-19 21:00:01.222445300 +0800
+--- a/kernel/susfs_main.c	2026-12-25 00:30:34.673338330 +0800
++++ b/kernel/susfs_main.c	2026-12-24 18:02:17.000000000 +0800
 @@ -41,6 +41,9 @@
  #include "susfs_hook_engine.h"
  #include "susfs_hooks.h"

@@ -201,24 +201,48 @@ pg_value_ok() {
     return 0
 }
 
-# UID 只接受数字或数字-数字（99000 / 99000-99999）
+# 兼容 Android 32 位 mksh：4294967295 会溢出成 -1，改用去前导 0 + 定长字典序比较
+_pg_u32_le() {
+    _ua=$1; _ub=$2
+    while [ "${#_ua}" -gt 1 ] && [ "${_ua#0}" != "$_ua" ]; do _ua=${_ua#0}; done
+    while [ "${#_ub}" -gt 1 ] && [ "${_ub#0}" != "$_ub" ]; do _ub=${_ub#0}; done
+    [ "${#_ua}" -lt "${#_ub}" ] && return 0
+    [ "${#_ua}" -gt "${#_ub}" ] && return 1
+    [ "$_ua" = "$_ub" ] && return 0
+    awk -v a="$_ua" -v b="$_ub" 'BEGIN { exit (("" a) <= ("" b) ? 0 : 1) }'
+}
+
+# UID 只接受数字或数字-数字（99000 / 99000-99999），lo <= hi <= 4294967295，最多 16 项
 pg_uids_ok() {
     [ -n "$1" ] || return 0
     _pr=$1
+    _puc=0
     while :; do
         case "$_pr" in
             *,*) _pt=${_pr%%,*}; _pr=${_pr#*,} ;;
             *) _pt=$_pr; _pr="" ;;
         esac
+        _puc=$((_puc + 1))
+        [ "$_puc" -le 16 ] || return 1
         case "$_pt" in
             ''|*[!0-9-]*|*-*-*|-*|*-) return 1 ;;
+            *-*)
+                _pulo=${_pt%%-*}; _puhi=${_pt#*-}
+                _pg_u32_le "$_pulo" 4294967295 || return 1
+                _pg_u32_le "$_puhi" 4294967295 || return 1
+                _pg_u32_le "$_pulo" "$_puhi" || return 1
+                ;;
+            *)
+                _pg_u32_le "$_pt" 4294967295 || return 1
+                ;;
         esac
         [ -n "$_pr" ] || break
     done
     return 0
 }
 
-# comm 通配只允许尾部一个 *（与 pid_guard_ctl.sh 的写入口校验保持同一套，audit-legacy2 MAJ-4）
+# comm 通配只允许尾部一个 *，且前缀须至少 4 字符、含至少 3 个字母数字、非泛用前缀
+# （与 pid_guard_ctl.sh / 内核 parse_list 保持同一套规则）
 pg_comms_wildcard_ok() {
     [ -n "$1" ] || return 0
     _pw_r=$1
@@ -229,9 +253,27 @@ pg_comms_wildcard_ok() {
         esac
         case "$_pw_t" in
             *'*'*)
+                case "$_pw_t" in
+                    *'*') ;;
+                    *) return 1 ;;
+                esac
                 _pw_rest=${_pw_t%'*'}
                 case "$_pw_rest" in
                     ''|*'*'*) return 1 ;;
+                esac
+                [ "${#_pw_rest}" -ge 4 ] && [ "${#_pw_rest}" -lt 16 ] || return 2
+                _pw_alnum=$(printf '%s' "$_pw_rest" | tr -cd 'A-Za-z0-9')
+                [ "${#_pw_alnum}" -ge 3 ] || return 2
+                _pw_base=$(printf '%s' "$_pw_rest" | tr 'A-Z' 'a-z')
+                while :; do
+                    case "$_pw_base" in
+                        *[._/:-]) _pw_base=${_pw_base%?} ;;
+                        *) break ;;
+                    esac
+                done
+                case "$_pw_base" in
+                    com|org|net|app|android|system|vendor|zygote|kworker|init|binder|media|thread|surface)
+                        return 2 ;;
                 esac
                 ;;
         esac
@@ -262,7 +304,12 @@ case "$UIDS$EXCLUDES" in *'*'*) pg_reject "UID/排除项不允许 *" ;; esac
 case ",$COMMS," in
     *",*,"*|*",**,"*) pg_reject "目标 comm 的 * 只能作后缀，不能是裸 *" ;;
 esac
-pg_comms_wildcard_ok "$COMMS" || pg_reject "目标 comm 的 * 只能出现在末尾（前缀匹配）"
+pg_comms_wildcard_ok "$COMMS"; _pg_wrc=$?
+case "$_pg_wrc" in
+    0) ;;
+    1) pg_reject "目标 comm 的 * 只能出现在末尾（前缀匹配）" ;;
+    2) pg_reject "目标 comm 通配前缀过宽（至少 4 字符、含 3 个字母数字，且不能用 com./android 等泛用前缀）" ;;
+esac
 [ -n "$UIDS$COMMS" ] || pg_reject "target_uids 与 target_comms 不能同时为空"
 
 if [ -n "$PG_BAD" ]; then

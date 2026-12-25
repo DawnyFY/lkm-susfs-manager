@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import {
   RULE_ORDER,
   getBundle,
@@ -243,17 +243,18 @@ async function doSave(): Promise<void> {
       // 一次往返搞定「保存 + 应用 + 摘要」，避免三次 WebView 往返叠加成几十秒
       const r = await saveBundleAndApply(buildConfig(), rules);
       const out = r.stdout;
-      if (!out.includes("saved")) throw new Error((out || r.stderr).trim() || "save failed");
-      const detail = (r.stdout || r.stderr || "").trim();
-      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
-      switchNotice.value = detail;
-      savedSnap.value = currentSnap();
-      if (r.code === 0) setBanner("ok", t("config.saved_in", { s: elapsed }));
-      // 部分失败时把后端给的明细原样带上：以前在这里塞了个字面量 "-"，
-      // 明明已经拿到 detail（哪条规则失败、为什么）却只显示「失败 - 条」。
-      else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("msg.partial") + (detail ? " · " + detail : ""));
-      else setBanner("err", t("msg.apply_failed", { e: detail || String(r.code) }));
-      // 直接从 save_apply 输出的键值行同步前端状态，省去一次完整 ctl.sh status（约 2.6s）
+      if (!/^saved$/m.test(out)) throw new Error((out || r.stderr).trim() || "save failed");
+      const rawDetail = (r.stdout || r.stderr || "").trim();
+      const protoKeys = new Set([
+        "rules",
+        "apply_fails",
+        "apply_result",
+        "apply_code",
+        "kernel_bl_hide_status",
+        "prop_spoof_status",
+        "proc_view_runtime",
+      ]);
+      const humanLines: string[] = [];
       const patch: Record<string, string> = {
         kernel_bl_hide_requested: isOn("kernel_bl_hide") ? "1" : "0",
         prop_spoof_requested: isOn("prop_spoof") ? "1" : "0",
@@ -262,21 +263,43 @@ async function doSave(): Promise<void> {
         auto_load: isOn("auto_load") ? "1" : "0",
       };
       let hasRules = false;
-      for (const line of detail.split(/\r?\n/)) {
-        const eq = line.indexOf("=");
+      let hasFails = false;
+      for (const line of rawDetail.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed === "saved") continue;
+        const eq = trimmed.indexOf("=");
         if (eq > 0) {
-          const k = line.slice(0, eq).trim();
-          const v = line.slice(eq + 1).trim();
-          if (k === "rules" && /^\d+$/.test(v)) {
-            patch.rules = v;
-            hasRules = true;
-          } else if (k === "apply_result" || k === "kernel_bl_hide_status" || k === "prop_spoof_status" || k === "proc_view_runtime") {
-            if (v) patch[k] = v;
+          const k = trimmed.slice(0, eq).trim();
+          const v = trimmed.slice(eq + 1).trim();
+          if (protoKeys.has(k)) {
+            if (k === "rules" && /^\d+$/.test(v)) {
+              patch.rules = v;
+              hasRules = true;
+            } else if (k === "apply_fails" && /^\d+$/.test(v)) {
+              patch.apply_fails = v;
+              hasFails = true;
+            } else if (k === "proc_view_runtime") {
+              patch[k] = v;
+            } else if (k === "apply_result" || k === "kernel_bl_hide_status" || k === "prop_spoof_status") {
+              if (v) patch[k] = v;
+            }
+            continue;
           }
         }
+        humanLines.push(trimmed);
       }
+      if (!hasFails && r.code === 0) patch.apply_fails = "0";
+      const detail = humanLines.join(" · ");
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+      switchNotice.value = detail;
+      savedSnap.value = currentSnap();
+      if (r.code === 0) setBanner("ok", t("config.saved_in", { s: elapsed }));
+      // 部分失败时把后端给的明细原样带上：以前在这里塞了个字面量 "-"，
+      // 明明已经拿到 detail（哪条规则失败、为什么）却只显示「失败 - 条」。
+      else if (r.code === 5) setBanner("info", t("msg.saved") + " · " + t("msg.partial") + (detail ? " · " + detail : ""));
+      else setBanner("err", t("msg.apply_failed", { e: detail || String(r.code) }));
       if (!hasRules) {
-        const m = detail.match(/规则数[:：]\s*(\d+)/);
+        const m = rawDetail.match(/规则数[:：]\s*(\d+)/);
         if (m) {
           patch.rules = m[1];
           hasRules = true;
@@ -374,6 +397,9 @@ async function doImport(): Promise<void> {
 // 恢复默认会覆写 8 个文件（含全部规则），必须两步确认；后端会先备份到 config.bak.<时间戳>/
 const confirmReset = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => {
+  if (resetTimer) clearTimeout(resetTimer);
+});
 
 async function doReset(): Promise<void> {
   if (!confirmReset.value) {

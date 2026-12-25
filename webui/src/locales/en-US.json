@@ -37,7 +37,7 @@
   "config.hide_sus_mnts": "Hide SUS mounts (non-root)",
   "config.avc_spoof": "AVC log spoofing",
   "config.priority_uid_filter": "Protected app UID detection blocking",
-  "config.priority_uid_filter.hint": "Tap to open the full-screen app picker. App callers probing selected UIDs through getpriority/setpriority/ioprio_get/ioprio_set receive -EINVAL; both official and fork v2.4.0-r8 LKM support it. Clear the selection and apply to clear the kernel list.",
+  "config.priority_uid_filter.hint": "Tap to open the full-screen app picker. App callers probing selected UIDs through getpriority/setpriority/ioprio_get/ioprio_set receive -EINVAL; both official and fork v2.4.0-r8+ LKM support it. Clear the selection and apply to clear the kernel list.",
   "config.replace_rules": "Clean old rules on apply",
   "config.replace_rules.0": "Append only",
   "config.replace_rules.1": "Only our previous rules",
@@ -84,7 +84,7 @@
   "pid.rules.uids": "Target UID / range",
   "pid.rules.comms": "Target comm (* suffix)",
   "pid.rules.excludes": "Excluded comm",
-  "pid.rules.hint": "Disabled by default; enabling loads it at boot, and saving applies immediately.",
+  "pid.rules.hint": "Disabled by default; enabling loads it at boot, and saving applies immediately. Wildcard * is allowed at the end only, with a non-generic prefix of at least 4 chars (>=3 alphanumeric).",
   "log.title": "Logs",
   "log.empty": "No logs yet",
   "about.intro": "KMI auto-match, loading, rule configuration and WebUI in one module.",
@@ -168,7 +168,7 @@
   "wizard.kmi.force": "Force a KMI (optional)",
   "wizard.kmi.none": "No packaged KMI list",
   "wizard.hide.title": "Hiding options",
-  "wizard.hide.desc": "Keep the recommended set on (only hide_sus_mnts ships enabled by default; turning on the other two reduces AVC log and loop traces). Advanced items stay off unless you need them.",
+  "wizard.hide.desc": "Keep the recommended set on (SUS mount and KSU loop hiding). Advanced items such as avc_spoof stay off unless you need them.",
   "wizard.path.title": "Hidden paths",
   "wizard.path.desc": "Pick paths to add to sus_path. Remove /data/adb in Config if it conflicts with NeoZygisk.",
   "wizard.path.added": "already added",
@@ -295,5 +295,10 @@
   "config.dirty": "Unsaved changes",
   "config.saved_in": "Saved and applied ({s}s)",
   "app_picker.clear_sel": "Clear selection",
-  "app_picker.more": "Show more ({n} left)"
+  "app_picker.more": "Show more ({n} left)",
+  "pid.rules.wildcard_pos": "Invalid wildcard: {token} (* is only allowed as a single trailing suffix)",
+  "pid.rules.wildcard_broad": "Wildcard prefix too broad: {token} (len 4-15, >=3 alphanumeric, non-generic prefix)",
+  "pid.rules.uids_invalid": "Invalid UID rule: {token} (digits or ascending lo-hi, max 16 entries)",
+  "pid.rules.excludes_invalid": "Invalid excluded comm: {token} (no *, spaces, empty items, or special chars)",
+  "pid.rules.comms_invalid": "Invalid target comm: {token} (illegal char or empty item)"
 }

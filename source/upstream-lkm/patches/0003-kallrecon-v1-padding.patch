@@ -1,7 +1,8 @@
 Subject: [PATCH 3/4] kallrecon: recover v1 offsets head from adjacent symbol count (rebased)
 
---- a/kernel/kallrecon/lib/discover.c	2026-12-19 20:59:54.551501000 +0800
-+++ b/kernel/kallrecon/lib/discover.c	2026-12-19 20:59:54.959494300 +0800
+diff -ruN a/kernel/kallrecon/lib/discover.c b/kernel/kallrecon/lib/discover.c
+--- a/kernel/kallrecon/lib/discover.c	2026-12-17 12:53:49.000000000 +0800
++++ b/kernel/kallrecon/lib/discover.c	2026-12-24 18:02:17.164524011 +0800
 @@ -253,6 +253,49 @@
  	klnum_val = len;
  }

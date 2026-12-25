@@ -12,8 +12,12 @@ echo "[i] 管理器: $(ksu_branch)"
 
 sh "$MODDIR/load.sh" manual
 load_rc=$?
-sh "$MODDIR/apply.sh"
-rc=$?
+if [ "$load_rc" = "0" ] || susfs_kernel_ready; then
+    sh "$MODDIR/apply.sh"
+    rc=$?
+else
+    rc=$load_rc
+fi
 
 BIN=$(select_susfs_bin)
 # 只有 apply 真正成功才算完成：apply 可能因锁忙/文件被改/loading 残留而跳过，

@@ -67,6 +67,7 @@ kmalloc_large
 kmalloc_trace
 kmemdup_nul
 kstrdup
+kstrtobool
 kstrtoll
 kvfree
 kvfree_call_rcu

@@ -23,7 +23,7 @@ susfs_guard_lkm-objs += kallrecon/lib/core.o kallrecon/lib/access.o kallrecon/li
               kallrecon/lib/symbol.o kallrecon/lib/slide.o kallrecon/lib/fastboot.o \
               kallrecon/lib/hint.o kallrecon/lib/variant.o kallrecon/lib/anchor.o
 
-# local fork features (rebased onto v2.4.0-r8)
+# local fork features (rebased onto v2.4.0-r9)
 susfs_guard_lkm-objs += bl_hide.o spoof_prop.o proc_view.o
 KASAN_SANITIZE := n
 

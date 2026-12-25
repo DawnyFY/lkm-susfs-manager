@@ -4,7 +4,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { getPidBundle, pgReload, pgSave } from "../api";
 import { t } from "../i18n";
 import { parseKV } from "../bridge";
-import { pidConfBuild } from "../ini";
+import { normalizeCsv, pidConfBuild, validatePidComms, validatePidExcludes, validatePidUids } from "../ini";
 import { mergeStatus, runSerial, setBanner, state, withBusy } from "../store";
 
 const form = reactive({ enabled: false, uids: "", comms: "", excludes: "" });
@@ -60,35 +60,62 @@ onMounted(bootstrap);
 
 async function doSave(): Promise<void> {
   await withBusy(async () => {
+    let saved = false;
     try {
-      const uids = form.uids.trim();
-      const comms = form.comms.trim();
+      const uids = normalizeCsv(form.uids);
+      const comms = normalizeCsv(form.comms);
+      const excludes = normalizeCsv(form.excludes);
       if (form.enabled && !uids && !comms) {
         setBanner("err", t("pid.rules.need_target"));
         return;
       }
+      const uv = validatePidUids(uids);
+      if (!uv.ok) {
+        setBanner("err", t("pid.rules.uids_invalid", { token: uv.token }));
+        return;
+      }
+      const cv = validatePidComms(comms);
+      if (!cv.ok) {
+        const key = cv.code === "pos" ? "pid.rules.wildcard_pos" : cv.code === "broad" ? "pid.rules.wildcard_broad" : "pid.rules.comms_invalid";
+        setBanner("err", t(key, { token: cv.token }));
+        return;
+      }
+      const ev = validatePidExcludes(excludes);
+      if (!ev.ok) {
+        setBanner("err", t("pid.rules.excludes_invalid", { token: ev.token }));
+        return;
+      }
+      form.uids = uids;
+      form.comms = comms;
+      form.excludes = excludes;
       const text = pidConfBuild({
         enabled: form.enabled ? 1 : 0,
         uids,
         comms,
-        excludes: form.excludes.trim(),
+        excludes,
       });
       // 写入前由 pid_guard_ctl.sh 校验：非法值返回 rejected:，旧配置不会被覆盖
       const out = await pgSave(text);
-      if (!out.includes("saved")) throw new Error(out.trim() || "save failed");
+      if (!/^saved$/m.test(out)) throw new Error(out.trim() || "save failed");
+      saved = true;
       const result = await pgReload();
       if (result.code !== 0) {
         throw new Error(result.stderr.trim() || result.stdout.trim() || t("status.command_failed", { code: result.code }));
-      }
-      {
-        const { status } = await getPidBundle();
-        mergeStatus(status);
       }
       const res = (state.status.pid_guard_result || "").trim();
       if (res && res !== "ok" && res !== "unloaded" && res !== "skipped") setBanner("info", res);
       else setBanner("ok", form.enabled ? t("msg.pg_on") : t("msg.pg_off"));
     } catch (e) {
       setBanner("err", t("msg.save_failed", { e: (e as Error).message }));
+    } finally {
+      if (saved) {
+        try {
+          const { status } = await getPidBundle();
+          mergeStatus(status);
+        } catch {
+          // status refresh best-effort
+        }
+      }
     }
   });
 }
@@ -143,7 +170,10 @@ async function doRefresh(): Promise<void> {
     <div class="card">
       <h2>{{ t("pid.rules") }} <span class="hint">Beta</span></h2>
       <div v-if="!ready" class="hint">{{ t("common.loading") }}</div>
-      <div v-else-if="err" class="hint">{{ t("common.load_failed") }}：{{ err }}</div>
+      <div v-else-if="err" class="hint">
+        {{ t("common.load_failed") }}：{{ err }}
+        <div class="btn-row"><button class="btn ghost small" type="button" @click="bootstrap">{{ t("common.retry") }}</button></div>
+      </div>
       <template v-else>
         <label class="row">
           <span>{{ t("pid.rules.enable") }}</span>

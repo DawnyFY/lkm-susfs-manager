@@ -248,7 +248,7 @@ async function doExport(): Promise<void> {
       </div>
       <div class="stat" :class="{ bad: s.integrity && s.integrity !== 'ok' }">
         <b>{{ t("status.integrity") }}</b>
-        <span><i :class="dotClass(s.integrity || '', ['ok'], [])" />{{ s.integrity || "—" }}</span>
+        <span><i :class="dotClass(s.integrity || '', ['ok'], ['modified', 'unknown'])" />{{ s.integrity || "—" }}</span>
       </div>
     </div>
 
@@ -278,7 +278,7 @@ async function doExport(): Promise<void> {
       <div class="row"><span>{{ t("status.manager") }}</span><span>{{ s.root_manager || "—" }}</span></div>
       <div class="row"><span>{{ t("status.lkm_variant") }}</span><span class="mono">{{ s.lkm_variant || "—" }}</span></div>
       <div class="row"><span>ksu_susfs {{ t("status.path") }}</span><span class="mono">{{ s.ksu_bin_path || "—" }}</span></div>
-      <div class="row"><span>WebUI {{ t("status.marker") }}</span><span>{{ s.marker || t("status.not_created") }}</span></div>
+      <div class="row"><span>WebUI {{ t("status.marker") }}</span><span>{{ s.marker === "1" ? t("common.yes") : t("status.not_created") }}</span></div>
       <div class="row"><span>{{ t("status.fail_count") }}</span><span class="mono">{{ s.fail_count || "0" }}</span></div>
       <div class="row"><span>{{ t("status.module_version") }}</span><span class="mono">{{ s.module_version || "—" }}</span></div>
       <p v-if="s.description" class="hint">{{ s.description }}</p>

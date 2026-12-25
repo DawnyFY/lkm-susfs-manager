@@ -527,11 +527,6 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-.btn.danger {
-  color: var(--bad);
-  border-color: rgba(225, 29, 72, 0.35);
-}
-
 html[data-theme="cool"] .btn:not(.primary) {
   background: var(--card-2);
   color: var(--text);
@@ -540,6 +535,12 @@ html[data-theme="cool"] .btn:not(.primary) {
 html[data-theme="warm"] .btn:not(.primary) {
   background: var(--card);
   color: var(--text);
+}
+
+html[data-theme] .btn.danger,
+.btn.danger {
+  color: var(--bad);
+  border-color: rgba(225, 29, 72, 0.35);
 }
 
 .btn.primary {
@@ -806,6 +807,8 @@ select {
 
 .announce-text {
   flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-2);
   font-size: 12.5px;
 }
@@ -815,6 +818,7 @@ select {
   padding-left: 18px;
   color: var(--text-2);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 
 .link-btn {
@@ -835,6 +839,8 @@ select {
   margin-bottom: 12px;
   font-size: 13px;
   border: 1px solid transparent;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   animation: banner-in 0.18s ease both;
 }
 

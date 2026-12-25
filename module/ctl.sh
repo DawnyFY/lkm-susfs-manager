@@ -82,7 +82,8 @@ _st_probe_signature() {
     # 若沿用旧签名会一直拿到 ksu_bin=incompatible（audit M1b）
     _sig_lkm=0
     [ -d /sys/module/susfs_guard_lkm ] && _sig_lkm=1
-    printf '%s|%s|%s' "$_sig_bid" "$_sig_bin" "$_sig_lkm"
+    _sig_mn=$(cfg_get manager_name "" 2>/dev/null)
+    printf '%s|%s|%s|%s' "$_sig_bid" "$_sig_bin" "$_sig_lkm" "$_sig_mn"
 }
 
 _st_probe_refresh() {
@@ -440,7 +441,7 @@ validate_config_file() {
             fake_cmdline_value|spoof_uname_version)
                 # 允许空白；引号/反斜杠仍然拒绝（uname 版本串形如 "#1 SMP PREEMPT"）
                 case "$_val" in
-                    *\"*|*'"'*|*\\*) _bad="line $_ln: quote or backslash in value"; break ;;
+                    *\"*|*"'"*|*\\*) _bad="line $_ln: quote or backslash in value"; break ;;
                 esac
                 ;;
             *)
@@ -450,7 +451,7 @@ validate_config_file() {
                 esac
                 case "$_val" in
                     *[[:space:]]*) _bad="line $_ln: whitespace in value"; break ;;
-                    *\"*|*'"'*|*\\*) _bad="line $_ln: quote or backslash in value"; break ;;
+                    *\"*|*"'"*|*\\*) _bad="line $_ln: quote or backslash in value"; break ;;
                 esac
                 ;;
         esac
@@ -728,8 +729,12 @@ case "$1" in
     load)
         sh "$MODDIR/load.sh" manual
         _lrc=$?
-        sh "$MODDIR/apply.sh"
-        _arc=$?
+        if [ "$_lrc" = "0" ] || susfs_kernel_ready; then
+            sh "$MODDIR/apply.sh"
+            _arc=$?
+        else
+            _arc=$_lrc
+        fi
         # 与 action.sh 一致：只有 apply 真正成功才清启动守卫，避免误清后不再提示
         case "$_arc" in
             0|5) [ "$_lrc" = "0" ] && susfs_kernel_ready && clear_boot_guard ;;
@@ -994,18 +999,25 @@ case "$1" in
         # 用法：prop_targets_set <base64>（WebUI 用）；无参数时从 stdin 读（手工用）。
         # 只接受已知键与 "KEY = VALUE"，值限定为紧凑 token —— 这里写进去的内容会
         # 直接决定属性被改成什么，不允许出现空白、分号或引号。
+        lock_acquire "$STATE/apply.lock" 180 200 || { echo "busy"; exit 1; }
+        trap 'lock_release "$STATE/apply.lock"' EXIT
         prop_targets_seed >/dev/null 2>&1 || true
         _pt_in="$CONFIG/.prop_spoof.in.$$"
         _pt_out="$CONFIG/.prop_spoof.out.$$"
-        if [ -n "${2:-}" ]; then
-            valid_b64 "$2" || { echo "invalid base64"; exit 1; }
-            printf '%s' "$2" | base64 -d > "$_pt_in" 2>/dev/null || { rm -f "$_pt_in"; echo "decode failed"; exit 1; }
+        if [ "$#" -ge 2 ]; then
+            if [ -z "${2:-}" ]; then
+                : > "$_pt_in"
+            else
+                valid_b64 "$2" || { echo "invalid base64"; exit 1; }
+                printf '%s' "$2" | base64 -d > "$_pt_in" 2>/dev/null || { rm -f "$_pt_in"; echo "decode failed"; exit 1; }
+            fi
         else
             cat > "$_pt_in"
         fi
         _pt_bad=""
         : > "$_pt_out" || { rm -f "$_pt_in"; exit 1; }
         while IFS= read -r _pt_l || [ -n "$_pt_l" ]; do
+            _pt_l=${_pt_l%"$_CFG_CR"}
             case "$_pt_l" in
                 ''|'#'*) printf '%s\n' "$_pt_l" >> "$_pt_out"; continue ;;
             esac
@@ -1013,8 +1025,8 @@ case "$1" in
                 *=*) ;;
                 *) _pt_bad="行格式不是 KEY = VALUE: $_pt_l"; break ;;
             esac
-            _pt_k=$(printf '%s' "${_pt_l%%=*}" | tr -d ' \t')
-            _pt_v=$(printf '%s' "${_pt_l#*=}" | sed 's/^[ \t]*//; s/[ \t]*$//')
+            _pt_k=$(printf '%s' "${_pt_l%%=*}" | tr -d '[:space:]')
+            _pt_v=$(printf '%s' "${_pt_l#*=}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
             case "$_pt_k" in
                 verifiedbootstate|flash.locked|vbmeta.device_state|device_state|partition_verified|vbmeta.digest|security_patch|vendor_patch|boot_patch|manufacturer) ;;
                 *) _pt_bad="未知键: $_pt_k"; break ;;
@@ -1072,11 +1084,19 @@ case "$1" in
         _sa_rules=$(awk '/^path=/ && !/\[ours:/ {p=$1; sub(/^path=/,"",p); if (!seen[p]++) n++} END {print n+0}' /proc/susfs_path 2>/dev/null)
         case "$_sa_rules" in ''|*[!0-9]*) _sa_rules=0 ;; esac
         _sa_res=$(cat "$STATE/apply_result" 2>/dev/null)
+        _sa_fails=$(cat "$STATE/apply_fails" 2>/dev/null)
+        case "$_sa_fails" in ''|*[!0-9]*) _sa_fails=0 ;; esac
         _sa_bl=$(cat /sys/module/susfs_guard_lkm/parameters/kernel_bl_hide_status 2>/dev/null || echo unsupported)
         _sa_pp=$(cat /sys/module/susfs_guard_lkm/parameters/prop_spoof_status 2>/dev/null || echo unsupported)
         _sa_pv=$(cat "${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}/proc_view_status" 2>/dev/null | sed -n 's/.*enabled=\([0-9]*\).*/\1/p')
-        printf 'rules=%s\napply_result=%s\napply_code=%s\nkernel_bl_hide_status=%s\nprop_spoof_status=%s\nproc_view_runtime=%s\n' \
-            "$_sa_rules" "${_sa_res:-unknown}" "$_sa_arc" "$_sa_bl" "$_sa_pp" "$_sa_pv"
+        case "$_sa_arc" in
+            0|5) susfs_kernel_ready && clear_boot_guard ;;
+        esac
+        if [ "$_sa_arc" != "0" ] && [ "$_sa_arc" != "5" ]; then
+            ( report_failure "apply_failed" >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true
+        fi
+        printf 'rules=%s\napply_fails=%s\napply_result=%s\napply_code=%s\nkernel_bl_hide_status=%s\nprop_spoof_status=%s\nproc_view_runtime=%s\n' \
+            "$_sa_rules" "$_sa_fails" "${_sa_res:-unknown}" "$_sa_arc" "$_sa_bl" "$_sa_pp" "$_sa_pv"
         exit "$_sa_arc"
         ;;
     set_config)
@@ -1478,11 +1498,11 @@ EOF
         # 隐私开关不能因为「恢复默认」被静默打开：先记下现值，模板里替换（audit-legacy2 MAJ-6）
         _rd_stats=$(cfg_get anonymous_stats 1)
         case "$_rd_stats" in 0|1) ;; *) _rd_stats=1 ;; esac
-        _rd_write "$CONFIG/config.ini" <<'EOF' || _rd_ok=0
+        _rd_write "$CONFIG/config.ini" <<EOF || _rd_ok=0
 # SUSFS 管理器配置
 auto_load=1
 hide_sus_mnts=1
-anonymous_stats=__KEEP_STATS__
+anonymous_stats=$_rd_stats
 avc_spoof=0
 replace_rules=0
 hide_ksu_loop=0
@@ -1533,10 +1553,6 @@ EOF
         _rd_write "$CONFIG/try_umount.txt" <<'EOF' || _rd_ok=0
 # 每行一个路径，调用 ksu_susfs add_try_umount <path> 1
 EOF
-
-        if [ "$_rd_ok" = "1" ]; then
-            sed -i "s/^anonymous_stats=__KEEP_STATS__$/anonymous_stats=$_rd_stats/" "$CONFIG/config.ini" 2>/dev/null
-        fi
 
         if [ "$_rd_ok" != "1" ]; then
             # 有文件写失败：备份还在，提示用户从备份恢复

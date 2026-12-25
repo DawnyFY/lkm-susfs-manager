@@ -122,7 +122,7 @@ exclude_comms=nqiunativecheck"
     if [ -s "$INSTALLED/state/install_key" ]; then
         cp -f "$INSTALLED/state/install_key" "$MODPATH/state/install_key" 2>/dev/null && chmod 600 "$MODPATH/state/install_key" 2>/dev/null && ui_print "- 保留安装密钥"
     fi
-    for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt hidden_apps_paths.txt migrated_avc_132; do
+    for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt hidden_apps_paths.txt migrated_avc_132 force_bl_unlocked; do
         if [ -f "$INSTALLED/state/$_sf" ]; then
             cp -f "$INSTALLED/state/$_sf" "$MODPATH/state/$_sf" 2>/dev/null \
                 && ui_print "- 保留规则清单: state/$_sf"
@@ -227,7 +227,7 @@ chmod 600 "$MODPATH/state/install_key" 2>/dev/null
 set_perm "$MODPATH/bin/susfs_insmod" 0 0 0755
 set_perm "$MODPATH/bin/ksu_susfs_good" 0 0 0755
 
-# 预计算 v2.4.0-r8 loader 的 probe map（需要可用 tracefs；失败不致命，首次 -p 加载会自行探测并缓存）
+# 预计算 v2.4.0-r9 loader 的 probe map（需要可用 tracefs；失败不致命，首次 -p 加载会自行探测并缓存）
 # 注意：已有本内核缓存或 LKM 已在运行时跳过 -P，避免在已挂钩内核上长时间阻塞安装；
 # 首次全新安装时也必须限 15s 超时，并在超时后清理残留 tracefs 实例。
 _pm_rel=$(uname -r 2>/dev/null || true)

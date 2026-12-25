@@ -57,6 +57,80 @@ export function countRules(text: string): number {
     .filter((l) => l && !l.startsWith("#")).length;
 }
 
+// 与内核 parse_list / pid_guard_ctl.sh / pid_guard.sh 保持完全一致的 comm 通配规则：
+// 1) 仅允许字符 [A-Za-z0-9_,.:/@+*-]，禁止空项；
+// 2) * 只允许作为单个尾部通配；
+// 3) 前缀长度须在 4..15（TASK_COMM_LEN-1）；
+// 4) 至少含 3 个 ASCII 字母数字；
+// 5) 小写并去掉末尾 ._-/: 后不能命中泛用前缀黑名单。
+const PG_GENERIC_PREFIXES = new Set([
+  "com", "org", "net", "app", "android", "system",
+  "vendor", "zygote", "kworker", "init", "binder",
+  "media", "thread", "surface",
+]);
+const PG_COMM_CHAR_RE = /^[A-Za-z0-9_,.:/@+*-]+$/;
+const PG_EXCL_CHAR_RE = /^[A-Za-z0-9_,.:/@+-]+$/;
+
+export function normalizeCsv(raw: string): string {
+  return String(raw || "")
+    .trim()
+    .split(",")
+    .map((p) => p.trim())
+    .join(",");
+}
+
+export function validatePidUids(raw: string): { ok: true } | { ok: false; token: string } {
+  const s = String(raw || "").trim();
+  if (!s) return { ok: true };
+  if (s.includes(" ") || s.includes("\t")) return { ok: false, token: s };
+  const parts = s.split(",");
+  if (parts.length > 16) return { ok: false, token: s };
+  for (const tok of parts) {
+    if (!tok || !/^\d+(?:-\d+)?$/.test(tok)) return { ok: false, token: tok || s };
+    if (tok.includes("-")) {
+      const [loS, hiS] = tok.split("-");
+      if (loS.length > 10 || hiS.length > 10) return { ok: false, token: tok };
+      const lo = Number(loS);
+      const hi = Number(hiS);
+      if (lo > 4294967295 || hi > 4294967295 || lo > hi) return { ok: false, token: tok };
+    } else if (tok.length > 10 || Number(tok) > 4294967295) {
+      return { ok: false, token: tok };
+    }
+  }
+  return { ok: true };
+}
+
+export function validatePidExcludes(raw: string): { ok: true } | { ok: false; token: string } {
+  const s = String(raw || "").trim();
+  if (!s) return { ok: true };
+  if (!PG_EXCL_CHAR_RE.test(s) || s.startsWith(",") || s.endsWith(",") || s.includes(",,")) {
+    return { ok: false, token: s };
+  }
+  return { ok: true };
+}
+
+export function validatePidComms(
+  raw: string
+): { ok: true } | { ok: false; code: "pos" | "broad" | "char"; token: string } {
+  const s = String(raw || "").trim();
+  if (!s) return { ok: true };
+  if (!PG_COMM_CHAR_RE.test(s) || s.startsWith(",") || s.endsWith(",") || s.includes(",,")) {
+    return { ok: false, code: "char", token: s };
+  }
+  for (const tok of s.split(",")) {
+    if (!tok.includes("*")) continue;
+    if (!tok.endsWith("*")) return { ok: false, code: "pos", token: tok };
+    const rest = tok.slice(0, -1);
+    if (!rest || rest.includes("*")) return { ok: false, code: "pos", token: tok };
+    if (rest.length < 4 || rest.length >= 16) return { ok: false, code: "broad", token: tok };
+    const alnum = rest.replace(/[^A-Za-z0-9]/g, "");
+    if (alnum.length < 3) return { ok: false, code: "broad", token: tok };
+    const base = rest.toLowerCase().replace(/[._\-/:]+$/g, "");
+    if (PG_GENERIC_PREFIXES.has(base)) return { ok: false, code: "broad", token: tok };
+  }
+  return { ok: true };
+}
+
 // PID 配置写回：保持固定键顺序与注释，只替换值
 export function pidConfBuild(base: {
   enabled: number;

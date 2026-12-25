@@ -8,6 +8,8 @@
 # Module.symvers 与固定版本 clang，本仓库自建树不具备。
 #
 # 镜像按 digest 固定（tag 可变，digest 不可变），与上游 CI 矩阵一致。
+# 优先复用本地缓存（ghcr.nju.edu.cn / ghcr.io），每个 KMI 在独立临时目录构建，
+# 避免污染 source/upstream-lkm/kernel 或跨 KMI 残留 .o/.cmd。
 set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,9 +40,27 @@ for kmi in $ORDER; do
   d=$(digest_for "$kmi")
   [ -n "$d" ] || { echo "未知 KMI: $kmi" >&2; fail=1; continue; }
   echo "== $kmi"
-  docker pull -q "ghcr.io/ylarod/ddk-min:$kmi-$SUFFIX@sha256:$d" >/dev/null || { echo "  拉取镜像失败"; fail=1; continue; }
-  docker run --rm --privileged -v "$SRC":/src -v "$OUT":/out -w /src "ghcr.io/ylarod/ddk-min@sha256:$d" \
-    bash -c "cd /src/kernel && make -C \"\$KDIR\" M=/src/kernel ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j\$(nproc) >/tmp/build.log 2>&1 && cp /src/kernel/susfs_guard_lkm.ko /out/susfs_guard_lkm-$kmi.ko && echo \"  ok \$(stat -c%s /out/susfs_guard_lkm-$kmi.ko) bytes\" || { echo \"  构建失败\"; tail -6 /tmp/build.log; exit 1; }" \
-    || fail=1
+  img=""
+  for reg in ghcr.nju.edu.cn ghcr.io; do
+    cand="$reg/ylarod/ddk-min:$kmi-$SUFFIX@sha256:$d"
+    if docker image inspect "$cand" >/dev/null 2>&1; then
+      img="$cand"
+      break
+    fi
+  done
+  if [ -z "$img" ]; then
+    img="ghcr.io/ylarod/ddk-min:$kmi-$SUFFIX@sha256:$d"
+    echo "  pulling $img"
+    docker pull -q "$img" >/dev/null || { echo "  拉取镜像失败"; fail=1; continue; }
+  fi
+  work=$(mktemp -d)
+  cp -a "$SRC/kernel" "$work/kernel"
+  if docker run --rm --privileged -v "$work":/work -v "$OUT":/out -w /work "$img" \
+    bash -c "cd /work/kernel && make -C \"\$KDIR\" M=/work/kernel ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j\$(nproc) >/tmp/build.log 2>&1 && cp -f /work/kernel/susfs_guard_lkm.ko /out/susfs_guard_lkm-$kmi.ko && echo \"  ok \$(stat -c%s /out/susfs_guard_lkm-$kmi.ko) bytes\" || { echo \"  构建失败\"; tail -12 /tmp/build.log; exit 1; }"; then
+    :
+  else
+    fail=1
+  fi
+  rm -rf "$work"
 done
 exit $fail

@@ -116,7 +116,7 @@ _cf_run 2>&1 || { echo "[!] 文件被修改，拒绝应用规则"; _set_apply_re
 #    replace_rules=2（整表清空）会主动改写内核，故该模式下永不跳过。
 _ap_digest=$( { cat "$CONFIG/config.ini" "$CONFIG/prop_spoof.conf" "$CONFIG/pid_guard.conf" "$CONFIG/sus_path.txt" "$CONFIG/sus_path_loop.txt" \
                      "$CONFIG/hide_modules.txt" "$CONFIG/skip_hide.txt" "$CONFIG/sus_mount.txt" \
-                     "$CONFIG/try_umount.txt" "$CONFIG/sus_map.txt" 2>/dev/null; } \
+                     "$CONFIG/try_umount.txt" "$CONFIG/sus_map.txt" "$STATE/force_bl_unlocked" 2>/dev/null; } \
                 | cksum 2>/dev/null | awk '{print $1"-"$2}')
 _ap_prev=$(cat "$STATE/.apply_digest" 2>/dev/null)
 _ap_rule_prev=$(cat "$STATE/.apply_rules" 2>/dev/null)
@@ -125,17 +125,14 @@ _ap_now=$(grep -c '^path=' /proc/susfs_path 2>/dev/null)
 case "$_ap_now" in ''|*[!0-9]*) _ap_now=0 ;; esac
 _ap_boot_now=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
 _ap_boot_prev=$(cat "$STATE/.apply_boot" 2>/dev/null)
-# 功能级 LKM 参数（proc_view / kernel_bl_hide / prop_spoof / priority_uid_filter / hidden_apps）
-# 在重启/重载 LKM 后会被复位，所以跨 boot 不能走快速路径（审计 H2）；
-# 但在同一次 boot 内（且 load.sh 没重新 insmod）内核参数仍在位，未改动配置时可安全走快速路径。
-_ap_feat_req=0
-if [ -z "$_ap_boot_now" ] || [ "$_ap_boot_now" != "$_ap_boot_prev" ]; then
-    if [ "${proc_view:-0}" = "1" ] || [ "${kernel_bl_hide:-0}" = "1" ] || [ "${prop_spoof:-0}" = "1" ] || [ -n "${priority_uid_filter:-}" ] || [ -n "${hidden_apps:-}" ]; then
-        _ap_feat_req=1
-    fi
+# 跨 boot 或重载 LKM 后内核状态全部复位（包括挂载/avc/uname/cmdline/hide_modules/功能参数），
+# 必须无条件禁止走快速路径；仅在同一次 boot 且未重新 insmod 时允许跳过重复下发。
+_ap_same_boot=0
+if [ -n "$_ap_boot_now" ] && [ "$_ap_boot_now" = "$_ap_boot_prev" ]; then
+    _ap_same_boot=1
 fi
 if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules:-0}" != "2" ] \
-   && [ "$_ap_feat_req" = "0" ] && lkm_present && [ "$_ap_now" -ge "$_ap_rule_prev" ]; then
+   && [ "$_ap_same_boot" = "1" ] && lkm_present && [ "$_ap_now" -ge "$_ap_rule_prev" ]; then
     echo "[i] 配置未变、内核规则仍在（$_ap_now 条），跳过重复下发"
     # 配置未变且已有备份时不再重复做 20 次文件拷贝（省 ~760ms）
     [ -f "$STATE/config_backup/config.ini" ] || backup_config
@@ -791,6 +788,22 @@ if [ -n "${hidden_apps:-}" ] || [ -s "$STATE/hidden_apps_paths.txt" ]; then
                     continue
                 fi
                 if susfs_path_node_has "$_had_p"; then
+                    _had_cur_ino=$(stat -c '%i' "$_had_p" 2>/dev/null)
+                    _had_reg_ino=$(awk -v p="path=$_had_p" '$1==p {for(i=2;i<=NF;i++) if($i~/^ino=/){sub(/^ino=/,"",$i); print $i; exit}}' /proc/susfs_path 2>/dev/null)
+                    if [ -n "$_had_cur_ino" ] && [ -n "$_had_reg_ino" ] && [ "$_had_cur_ino" != "$_had_reg_ino" ]; then
+                        susfs_path_del "$_had_p" >/dev/null 2>&1 || true
+                        if susfs_path_add "$_had_p"; then
+                            record_our_path "$_had_p"
+                            printf '%s\n' "$_had_p" >> "$_had_new" 2>/dev/null
+                            _had_added=$((_had_added + 1))
+                            echo "[+] hidden_app_data $_had_p (刷新过期 inode)"
+                            continue
+                        else
+                            echo "[!] hidden_app_data $_had_p 刷新 inode 失败"
+                            _rule_fails=$((_rule_fails + 1))
+                            continue
+                        fi
+                    fi
                     if grep -Fqx -- "$_had_p" "$_had_state" 2>/dev/null; then
                         printf '%s\n' "$_had_p" >> "$_had_new" 2>/dev/null
                     fi
@@ -827,6 +840,7 @@ if [ -n "${hidden_apps:-}" ] || [ -s "$STATE/hidden_apps_paths.txt" ]; then
                     echo "[i] hidden_app_data $_had_old (已移除)"
                 else
                     echo "[!] hidden_app_data $_had_old 移除失败"
+                    printf '%s\n' "$_had_old" >> "$_had_new" 2>/dev/null
                     _rule_fails=$((_rule_fails + 1))
                 fi
             fi
@@ -936,7 +950,7 @@ case "$_ap_ps" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$(
 # /proc/version + osrelease 视图重写（fork LKM 的 proc_view 层）
 _ap_pv=0; apply_proc_view || _ap_pv=$?
 case "$_ap_pv" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
-# 应用 UID 检测阻断（priority_uid_filter；官方与 fork r8 LKM 都支持 /proc/susfs_priority_uid）
+# 应用 UID 检测阻断（priority_uid_filter；官方与 fork v2.4.0-r8+ LKM 都支持 /proc/susfs_priority_uid）
 _ap_pu=0; apply_priority_uid_filter || _ap_pu=$?
 case "$_ap_pu" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 if [ "$_feat_unsup" -gt 0 ] 2>/dev/null; then

@@ -185,6 +185,14 @@ chk "UID 非数字被拒绝" "$(setpg 'enabled=1
 target_uids=abc
 target_comms=probe-*
 exclude_comms=')" "rejected: target_uids must be digits or digits-digits"
+chk "UID 倒序范围被拒绝" "$(setpg 'enabled=1
+target_uids=99999-99000
+target_comms=probe-*
+exclude_comms=')" "rejected: target_uids must be digits or digits-digits"
+chk "UID 越界被拒绝" "$(setpg 'enabled=1
+target_uids=4294967296
+target_comms=probe-*
+exclude_comms=')" "rejected: target_uids must be digits or digits-digits"
 chk "UID 与 comm 同时为空被拒绝" "$(setpg 'enabled=1
 target_uids=
 target_comms=
@@ -193,6 +201,34 @@ chk "enabled 非法被拒绝" "$(setpg 'enabled=2
 target_uids=99000
 target_comms=probe-*
 exclude_comms=')" "rejected: enabled must be 0 or 1"
+
+# 9b. 过宽通配符拒绝（写入口 pid_guard_ctl.sh 与读取侧 pid_guard.sh）
+for bad_pos in '*a*' 'probe**' 'p*obe'; do
+    chk "写入口拒绝非法位置通配 $bad_pos" "$(setpg "enabled=1
+target_uids=
+target_comms=$bad_pos
+exclude_comms=")" "rejected: comm wildcard * only allowed as a trailing *"
+done
+for bad_broad in 'a*' 'sh*' 'com*' 'app*' '----*' 'a---*' 'com.*' 'COM.*' 'android.*' 'system_*' 'app_*' 'zygote*' 'kworker*' 'com.example.probe*'; do
+    chk "写入口拒绝过宽通配 $bad_broad" "$(setpg "enabled=1
+target_uids=
+target_comms=$bad_broad
+exclude_comms=")" "rejected: comm wildcard prefix too broad (min 4 chars, >=3 alnum, non-generic)"
+done
+for good_comm in 'probe-*' 'canProbe*' 'ivecheck*' 'com.foo*' 'sh'; do
+    chk "写入口放行合法 comm $good_comm" "$(setpg "enabled=1
+target_uids=
+target_comms=$good_comm
+exclude_comms=")" "saved"
+done
+for bad_broad in 'a*' 'sh*' 'com.*' 'system_*' 'app_*' '----*' 'android.*' 'zygote*'; do
+    reset
+    printf 'enabled=1\ntarget_uids=\ntarget_comms=%s\nexclude_comms=\n' "$bad_broad" > "$MOD/config/pid_guard.conf"
+    rm -f "$MOD/state/pid_guard.status" "$MOD/load.log" "$MOD/state/pid_guard.conf_hash"
+    env PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+        PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android15-6.6 >/dev/null 2>&1
+    chk "读取侧拒绝过宽通配 $bad_broad" "$(status)" "bad_conf"
+done
 
 # 10. 读取侧：即使有人手改 conf，也不 source、不执行 $(...)
 reset

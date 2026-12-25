@@ -331,7 +331,6 @@ fi
 if [ "$rc" != "0" ] && [ "$KO" = "$KO_FORK" ] && [ -s "$KO_OFFICIAL" ]; then
     echo "[!] fork 版 LKM 加载失败，回退官方版"
     echo "[i] 如需继续用 fork 版，请查 device 侧 dmesg 与 docs/FORK.md 的兼容性说明"
-    load_guard_begin || exit 1
     KO="$KO_OFFICIAL"
     echo "[i] 加载: $KO"
     if command -v timeout >/dev/null 2>&1; then
@@ -364,16 +363,17 @@ if [ "$rc" != "0" ]; then
             _ei_tried=""
             for _ei_c in /data/adb/ksu/bin/ksud /data/adb/ksud /data/adb/ap/bin/apd; do
                 [ -x "$_ei_c" ] || continue
-                case "$_ei_c" in
-                    *apd) _ei_args="insmod $KO" ;;
-                    *)    _ei_args="insmod $KO expose_proc=1" ;;
-                esac
+                _ei_args="insmod $KO expose_proc=1"
                 echo "[i] 尝试用 $_ei_c 加载（另一条内核侧通道）"
-                load_guard_begin || exit 1
                 # shellcheck disable=SC2086
-                _ei_out=$("$_ei_c" $_ei_args 2>&1); _ei_rc=$?
+                if command -v timeout >/dev/null 2>&1; then
+                    _ei_out=$(timeout -k 3 12 "$_ei_c" $_ei_args 2>&1); _ei_rc=$?
+                else
+                    _ei_out=$("$_ei_c" $_ei_args 2>&1); _ei_rc=$?
+                fi
                 _ei_tried="$_ei_tried $_ei_c(rc=$_ei_rc)"
                 printf "%s\n" "$_ei_out"
+                _SUSFS_KIND=""
                 if [ "$_ei_rc" = "0" ] || susfs_kernel_ready; then
                     echo "[i] 经 $_ei_c 加载成功"
                     rc=0
@@ -410,7 +410,6 @@ if [ "$rc" != "0" ]; then
             [ -n "$_ksud" ] || _ksud=$(command -v ksud 2>/dev/null)
             if [ -n "$_ksud" ]; then
                 echo "[i] kallsyms 地址不可读，回退 KernelSU ksud insmod（内核侧符号解析）"
-                load_guard_begin || exit 1
                 if command -v timeout >/dev/null 2>&1; then
                     _ins2=$(timeout 12 "$_ksud" insmod "$KO" expose_proc=1 2>&1); rc2=$?
                 else

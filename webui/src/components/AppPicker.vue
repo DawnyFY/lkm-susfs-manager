@@ -63,6 +63,7 @@ async function load(): Promise<void> {
     apps.value = cache;
     return;
   }
+  if (loading.value) return;
   loading.value = true;
   error.value = "";
   try {
@@ -154,7 +155,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px));
   background: var(--bg);
   color: var(--text);
 }

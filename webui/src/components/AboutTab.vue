@@ -67,7 +67,7 @@ async function toggleStats(v: boolean): Promise<void> {
       <div class="row"><span>{{ t("about.managers") }}</span><span class="mono">KernelSU / Magisk / APatch (Beta)</span></div>
       <div class="row"><span>{{ t("about.lkm") }}</span><span class="mono">{{ state.status.lkm_version || "inforcqb/susfs4ksu-lkm" }}</span></div>
       <div class="row"><span>{{ t("about.loader") }}</span><span class="mono">susfs_insmod</span></div>
-      <div class="row"><span>Version</span><span class="mono">{{ state.status.module_version || "—" }}</span></div>
+      <div class="row"><span>{{ t("status.module_version") }}</span><span class="mono">{{ state.status.module_version || "—" }}</span></div>
       <p class="warn">{{ t("about.warn") }}</p>
     </div>
 
@@ -146,7 +146,7 @@ async function toggleStats(v: boolean): Promise<void> {
         <span v-else class="avatar-initials" aria-hidden="true">{{ c.initials }}</span>
         <span>
           {{ c.name }}
-          <a class="gh" :href="'https://github.com/' + c.handle" rel="noopener noreferrer">@{{ c.handle }}</a>
+          <a class="gh" :href="'https://github.com/' + c.handle" target="_blank" rel="noopener noreferrer">@{{ c.handle }}</a>
           <span class="hint" style="display: block">{{ t(c.what) }}</span>
         </span>
       </div>

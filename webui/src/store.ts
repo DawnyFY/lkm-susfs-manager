@@ -71,7 +71,7 @@ export type PillKind =
 export function pillKind(): PillKind {
   if (!state.loaded) return "detecting";
   const s = state.status;
-  if (s.susfs_kernel === "none" || s.lkm_present === "0") return "off";
+  if (s.susfs_kernel === "none" || (s.susfs_kernel !== "builtin" && s.lkm_present === "0")) return "off";
   if (s.integrity && s.integrity !== "ok") return "integrity_bad";
   if (s.apply_result === "failed") return "apply_failed";
   if (s.autoload === "paused") return "paused";

@@ -67,7 +67,7 @@ chk "sus_path 与 sus_path_loop 均用 stat -L" "$(grep -c 'stat -L -c %i' "$MOD
 chk "sus_path 与 sus_path_loop 均豁免 ino=0" "$(grep -c '\*" ino=0 "\*)' "$MOD/apply.sh")" "2"
 
 # 4) hidden_apps 复用 susfs_path_node_has
-chk "hidden_apps 不再硬编码 /proc/susfs_path grep" "$(awk '/^# 5a2\./,/^# 5b\./' "$MOD/apply.sh" | grep -c '/proc/susfs_path')" "0"
+chk "hidden_apps 不再硬编码 /proc/susfs_path grep" "$(awk '/^# 5a2\./,/^# 5b\./' "$MOD/apply.sh" | grep -cE 'grep .*/proc/susfs_path')" "0"
 chk "hidden_apps 使用 susfs_path_node_has" "$(awk '/^# 5a2\./,/^# 5b\./' "$MOD/apply.sh" | grep -c 'susfs_path_node_has')" "3"
 
 # 5) customize.sh 预计算 probe map 必须跳过已缓存/已运行 LKM 且带 timeout，并保留新配置/账本

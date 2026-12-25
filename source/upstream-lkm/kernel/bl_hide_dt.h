@@ -39,17 +39,18 @@ static void bl_dt_rewrite(char *buf, size_t len, size_t rules_count)
         for (i = 0; i + klen + 1 < len; i++) {
             size_t start, end, oldlen, shift;
 
+            if (i > 0 && !bl_dt_is_space(buf[i - 1]))
+                continue;
             if (memcmp(buf + i, key, klen) || buf[i + klen] != 0x3d)
                 continue;
             start = i + klen + 1;
             for (end = start; end < len && !bl_dt_is_space(buf[end]); end++)
                 ;
             if (end <= start)
-                break;
-            /* 值没有在本窗口内结束：无法安全改写，放弃这一条。
-             * 旧实现直接把 len 当整值处理，这就是分块读错位的根因。 */
+                continue;
+            /* 值没有在本窗口内结束：无法安全改写，跳过这一处。 */
             if (end >= len)
-                break;
+                continue;
             oldlen = end - start;
             if (vlen == oldlen) {
                 memcpy(buf + start, val, vlen);
@@ -59,7 +60,7 @@ static void bl_dt_rewrite(char *buf, size_t len, size_t rules_count)
                 memmove(buf + start + vlen, buf + end, len - end);
                 memset(buf + len - shift, 0x20, shift);
             }
-            break;
+            i = start;
         }
     }
 }

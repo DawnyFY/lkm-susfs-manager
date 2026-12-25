@@ -35,7 +35,7 @@ sha256sum /path/to/tools/susfs_insmod.c loader > loader-build.sha256
 
 这验证源码的符号修复/加载流程，**不声称测试的是发布包动态 loader 的同一二进制**。
 本轮测试使用本地上游检出 484562df2012c051954d0033a91d76fbe45d2cca 中的 loader 源码；
-模块 vendored 基线则是 v2.4.0-r8，二者须分别记录，不得混写来源。
+模块 vendored 基线则是 v2.4.0-r9，二者须分别记录，不得混写来源。
 已有测试内核中部分保留 init_mm、__set_fixmap、copy_to_kernel_nofault、task_work_add、
 saved_boot_config 的临时导出；测试清单中的内核哈希标识具体 fixture。
 因此通过结果不单独证明“未导出这些符号的生产内核”上的用户态重定位行为。

@@ -64,6 +64,7 @@ const noKsu = ref(!hasKsu());
 const pillClass = computed(() => {
   switch (pillKind()) {
     case "detecting":
+    case "off":
       return "pill";
     case "integrity_bad":
     case "apply_failed":

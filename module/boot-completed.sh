@@ -6,21 +6,6 @@ MODDIR=/data/adb/modules/susfs_allinone
 
 clear_stale_state_on_upgrade
 
-boot_gate_ok || { clear_boot_guard_keep_pause; exit 0; }
-
-# 应用规则前校验：文件被改过就不下发规则
-_cf_gate || { clear_boot_guard_keep_pause; echo "=== boot-completed: 文件被修改，跳过应用 ===" >> "$MODDIR/apply.log" 2>/dev/null; exit 0; }
-
-cfg_ensure
-cfg_load
-# 匿名安装统计：只申请一次，后台执行，不阻塞开机；开关关闭时不发请求
-( report_install >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true
-# 配置不能改变模块路径与状态目录
-MODDIR=/data/adb/modules/susfs_allinone
-CONFIG=$MODDIR/config
-STATE=$MODDIR/state
-# 可选 PID 隐藏开机兜底：即使 auto_load=0 或 apply.sh 提前退出，
-# 只要 pid_guard.conf 已显式启用且尚未加载，仍确保开机自动生效。
 _bc_ensure_pid_guard() {
     [ -f "$CONFIG/pid_guard.conf" ] || return 0
     [ "$(conf_get enabled "$CONFIG/pid_guard.conf" 2>/dev/null)" = "1" ] || return 0
@@ -34,6 +19,28 @@ _bc_ensure_pid_guard() {
     fi
     sh "$MODDIR/pid_guard.sh" "${_bc_kmi:-unknown}" >/dev/null 2>&1 || true
 }
+
+if ! boot_gate_ok; then
+    # 仅因 disable_autoload（auto_load=0）跳过 SUSFS 时，仍保留独立 PID Guard 的开机自动加载
+    if [ -f "$MODDIR/disable_autoload" ] && [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] \
+       && [ ! -f "$STATE/autoload_paused" ] && _cf_gate; then
+        _bc_ensure_pid_guard
+    fi
+    clear_boot_guard_keep_pause
+    exit 0
+fi
+
+# 应用规则前校验：文件被改过就不下发规则
+_cf_gate || { clear_boot_guard_keep_pause; echo "=== boot-completed: 文件被修改，跳过应用 ===" >> "$MODDIR/apply.log" 2>/dev/null; exit 0; }
+
+cfg_ensure
+cfg_load
+# 匿名安装统计：只申请一次，后台执行，不阻塞开机；开关关闭时不发请求
+( report_install >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true
+# 配置不能改变模块路径与状态目录
+MODDIR=/data/adb/modules/susfs_allinone
+CONFIG=$MODDIR/config
+STATE=$MODDIR/state
 
 [ "${auto_load:-1}" = "1" ] || { _bc_ensure_pid_guard; clear_boot_guard_keep_pause; exit 0; }
 

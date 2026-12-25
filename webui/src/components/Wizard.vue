@@ -3,6 +3,7 @@
 import { computed, onMounted, ref } from "vue";
 import { applyRules, getBundle, listKmis, presetPaths, saveBundle, setStats, type PresetPath, type RuleName } from "../api";
 import { buildWizardBundle, rulesReady } from "../wizard";
+import { getIni } from "../ini";
 import { t } from "../i18n";
 import { refreshStatus, setBanner, state, withBusy } from "../store";
 
@@ -15,7 +16,7 @@ interface Props {
   /** 从关于页进入时不必再走「首次」判断，仅用于文案 */
   replay?: boolean;
 }
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const step = ref(0);
 const busy = ref(false);
@@ -54,6 +55,7 @@ const visiblePresets = computed(() => presets.value.filter((p) => p.exists && !p
 // 第四步：自动加载与统计
 const autoLoad = ref(true);
 const statsOn = ref(state.status.anonymous_stats !== "0");
+const origReplaceRules = ref("0");
 
 const STEP_TOTAL = 5;
 const canNext = computed(() => {
@@ -79,7 +81,13 @@ async function writeConfig(): Promise<void> {
   // 拼装逻辑放到 wizard.ts（纯函数、可单测）；rules 未加载会在这里抛错，
   // 绝不拿空对象去覆盖设备上的规则（audit B1）。
   const patch: Record<string, string> = {};
-  for (const k of HIDE_KEYS) patch[k.key] = hideOn.value[k.key] ? "1" : "0";
+  for (const k of HIDE_KEYS) {
+    if (k.key === "replace_rules") {
+      patch[k.key] = hideOn.value[k.key] ? (origReplaceRules.value === "2" ? "2" : "1") : "0";
+    } else {
+      patch[k.key] = hideOn.value[k.key] ? "1" : "0";
+    }
+  }
   patch.auto_load = autoLoad.value ? "1" : "0";
   if (kmiChoice.value) patch.force_kmi = kmiChoice.value;
 
@@ -141,7 +149,23 @@ onMounted(async () => {
     const b = await getBundle();
     config.value = b.config;
     rules.value = b.rules as unknown as Record<string, string>;
-    kmiChoice.value = "";
+    origReplaceRules.value = getIni(b.config, "replace_rules", "0");
+    // 回放向导（或设备上已有配置）时保留用户现有开关，避免硬编码默认值覆盖（FM4）
+    if (props.replay || b.config.trim()) {
+      for (const k of HIDE_KEYS) {
+        const cur = getIni(b.config, k.key, "");
+        if (cur !== "") {
+          hideOn.value[k.key] = k.key === "replace_rules" ? cur !== "0" : cur === "1";
+        }
+      }
+      const curAuto = getIni(b.config, "auto_load", "");
+      if (curAuto !== "") autoLoad.value = curAuto === "1";
+      const curStats = getIni(b.config, "anonymous_stats", "");
+      if (curStats !== "") statsOn.value = curStats !== "0";
+      kmiChoice.value = getIni(b.config, "force_kmi", "");
+    } else {
+      kmiChoice.value = "";
+    }
     try {
       kmis.value = await listKmis();
     } catch {

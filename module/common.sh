@@ -856,8 +856,8 @@ effect_verified_state() {
     [ "$_ev_pid" -gt 0 ] && { printf 'ok'; return 0; }
     case "${3:-}" in *enabled=1*) printf 'ok'; return 0 ;; esac
     case "${4:-}" in
-        records=0|""|unsupported) ;;
-        records=*) printf 'ok'; return 0 ;;
+        records=0|records=-*|""|unsupported) ;;
+        records=[1-9]*) printf 'ok'; return 0 ;;
     esac
     printf 'not_tested'
 }
@@ -2655,13 +2655,54 @@ doctor_scan() {
                 continue
             fi
             # 合法形式只有「尾部一个 *」或「不含 *」；先用 % 去掉尾部星号，再看是否仍含 *
-            # 注意 case 的模式天然锚定末尾：*'*' 只表示「以 * 结尾」，要判「含 *」得写 *'*'*
+            # 且前缀长度须在 [4, 15]、含 >=3 个字母数字、非泛用前缀（与 pid_guard_ctl.sh / 内核一致）
             case "$_ds_t" in
-                *'*') _ds_head=${_ds_t%'*'} ;;
-                *)    _ds_head=$_ds_t ;;
+                *'*')
+                    _ds_head=${_ds_t%'*'}
+                    case "$_ds_head" in
+                        ''|*'*'*) _ds_note "WARN" "pid_guard 的 * 只能作后缀（前缀匹配）: $_ds_t"; _ds_bad=$((_ds_bad + 1)); continue ;;
+                    esac
+                    if [ "${#_ds_head}" -lt 4 ] || [ "${#_ds_head}" -ge 16 ]; then
+                        _ds_note "WARN" "pid_guard 通配前缀长度须为 4-15: $_ds_t"; _ds_bad=$((_ds_bad + 1)); continue
+                    fi
+                    _ds_alnum=$(printf '%s' "$_ds_head" | tr -cd 'A-Za-z0-9')
+                    if [ "${#_ds_alnum}" -lt 3 ]; then
+                        _ds_note "WARN" "pid_guard 通配前缀至少含 3 个字母数字: $_ds_t"; _ds_bad=$((_ds_bad + 1)); continue
+                    fi
+                    _ds_base=$(printf '%s' "$_ds_head" | tr 'A-Z' 'a-z')
+                    while :; do
+                        case "$_ds_base" in
+                            *[._/:-]) _ds_base=${_ds_base%?} ;;
+                            *) break ;;
+                        esac
+                    done
+                    case "$_ds_base" in
+                        com|org|net|app|android|system|vendor|zygote|kworker|init|binder|media|thread|surface)
+                            _ds_note "WARN" "pid_guard 通配前缀过宽: $_ds_t"; _ds_bad=$((_ds_bad + 1)) ;;
+                    esac
+                    ;;
+                *)
+                    ;;
             esac
-            case "$_ds_head" in
-                *'*'*) _ds_note "WARN" "pid_guard 的 * 只能作后缀（前缀匹配）: $_ds_t"; _ds_bad=$((_ds_bad + 1)) ;;
+        done
+        _ds_ex=$(conf_get exclude_comms "$_ds_fp" 2>/dev/null)
+        case "$_ds_ex" in
+            *'*'*) _ds_note "WARN" "pid_guard exclude_comms 不允许通配符 *"; _ds_bad=$((_ds_bad + 1)) ;;
+        esac
+        _ds_ur=$_ds_u
+        while [ -n "$_ds_ur" ]; do
+            case "$_ds_ur" in
+                *,*) _ds_ut=${_ds_ur%%,*}; _ds_ur=${_ds_ur#*,} ;;
+                *) _ds_ut=$_ds_ur; _ds_ur="" ;;
+            esac
+            case "$_ds_ut" in
+                *-*)
+                    _ds_lo=${_ds_ut%%-*}; _ds_hi=${_ds_ut#*-}
+                    case "$_ds_lo$_ds_hi" in
+                        ''|*[!0-9]*) _ds_note "WARN" "pid_guard UID 范围非法: $_ds_ut"; _ds_bad=$((_ds_bad + 1)) ;;
+                        *) [ "$_ds_lo" -le "$_ds_hi" ] 2>/dev/null || { _ds_note "WARN" "pid_guard UID 范围起止倒序: $_ds_ut"; _ds_bad=$((_ds_bad + 1)); } ;;
+                    esac
+                    ;;
             esac
         done
     fi
@@ -2739,7 +2780,7 @@ migrate_avc_spoof_132() {
 }
 
 # ---- SUSFS 内核日志开关 ----
-# 上游 v2.4.0-r8 的 .ko 比旧版多打很多日志（真机实测 dmesg 里 936 行带 susfs_guard_lkm，
+# 上游 v2.4.0-r9 的 .ko 比旧版多打很多日志（真机实测 dmesg 里 936 行带 susfs_guard_lkm，
 # 含 lsm_hook 偏移、list head 地址等）。这些行本身是检测面，默认关掉。
 susfs_log_apply() {
     _sl_v=${1:-0}
@@ -2855,7 +2896,7 @@ load_guard_ok() {
 }
 
 # ---- 1.3.3：fork LKM 自选开关 ----
-# 发行包同时带官方 v2.4.0-r8 与 fork 版（基于 v2.4.0-r8）（含 /proc/susfs_path add_loop）：
+# 发行包同时带官方 v2.4.0-r9 与 fork 版（基于 v2.4.0-r9）（含 /proc/susfs_path add_loop）：
 #   lib/susfs_guard_lkm-<kmi>.ko        官方，默认使用
 #   lib/fork/susfs_guard_lkm-<kmi>.ko   fork，use_fork_lkm=1 时优先
 # fork 版加载失败会自动回退官方版，并把原因写进 load.log。
@@ -2925,7 +2966,7 @@ cfg_stage_key() {
 }
 
 # ---- 应用 UID 检测阻断（SUSFS priority_uid_filter）----
-# 官方 v2.4.0-r8 与 fork v2.4.0-r8 LKM 都提供 /proc/susfs_priority_uid。
+# 官方 v2.4.0-r8+ 与 fork v2.4.0-r8+ LKM 都提供 /proc/susfs_priority_uid（当前随包 v2.4.0-r9）。
 # 输入 priority_uid_filter：逗号/空白分隔的包名（空 = 清除内核过滤名单）。
 # 返回：0 已处理 / 2 当前 LKM 不支持（不计失败）/ 其它 失败
 apply_priority_uid_filter() {
@@ -2933,7 +2974,7 @@ apply_priority_uid_filter() {
     _pu_node=${PRIORITY_UID_NODE:-/proc/susfs_priority_uid}
     if [ ! -e "$_pu_node" ]; then
         [ -z "$_pu_raw" ] && return 0
-        echo "[i] priority_uid_filter 需要 SUSFS LKM v2.4.0-r8（当前无 $_pu_node），已跳过——不算失败"
+        echo "[i] priority_uid_filter 需要 SUSFS LKM v2.4.0-r8+（当前无 $_pu_node），已跳过——不算失败"
         return 2
     fi
     _pu_list=""; _pu_bad=""
@@ -3032,9 +3073,13 @@ apply_proc_view() {
         if [ "${spoof_uname:-0}" != "1" ]; then
             echo "[!] proc_view=1 但 spoof_uname=0：uname 仍是真值，两套读数不一致"
         fi
-        # 改写前先把真实内核落盘：开启后 /proc/version 就不可信了。
-        # 必须 force —— 存档本来只在首次写入，内核升级后会过期，而这里是最后一个能看到真值的地方。
-        save_real_uname force
+        # 改写前先把真实内核落盘：仅当尚未记录且当前未伪装时更新，
+        # 绝不能在 spoof_uname=1 重复 apply 时用伪装后的 uname -r 覆盖 real_uname.txt。
+        if [ ! -s "$STATE/real_uname.txt" ]; then
+            save_real_uname
+        elif [ "${spoof_uname:-0}" != "1" ] && [ "$(cat "$_pvd/proc_view" 2>/dev/null)" != "1" ]; then
+            save_real_uname force
+        fi
         # 长度上限与改写层一致（PV_RW_ARG-1）：超长的值会被截断或丢弃，必须当场报错而不是假装成功
         if [ "${#_pvr}" -gt 95 ] || [ "${#_pvv}" -gt 95 ]; then
             echo "[!] proc_view 目标值过长（release=${#_pvr} version=${#_pvv}，上限 95）"
@@ -3054,9 +3099,9 @@ apply_proc_view() {
         fi
     fi
     if [ "$_pvw" = "0" ]; then
-        # 清掉上次的目标值：用户清空输入框后，旧值不该留着影响下次开启
-        : > "$_pvd/proc_view_release" 2>/dev/null || true
-        : > "$_pvd/proc_view_version" 2>/dev/null || true
+        # 必须真正 write 换行（: > 是 O_TRUNC，sysfs 不会调用 store 回调）
+        printf '\n' > "$_pvd/proc_view_release" 2>/dev/null || true
+        printf '\n' > "$_pvd/proc_view_version" 2>/dev/null || true
     fi
     if ! { printf "%s\n" "$_pvw" > "$_pvd/proc_view"; } 2>/dev/null; then
         echo "[!] proc_view 写入失败；请求未生效"

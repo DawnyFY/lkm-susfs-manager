@@ -5,17 +5,6 @@
 MODDIR=/data/adb/modules/susfs_allinone
 . "$MODDIR/common.sh"
 
-boot_gate_ok || exit 0
-
-# 应用规则前校验：文件被改过就不下发规则
-_cf_gate || { echo "=== service: 文件被修改，跳过应用 ===" >> "$MODDIR/apply.log" 2>/dev/null; exit 0; }
-
-case "$(root_family)" in
-    KernelSU|APatch) exit 0 ;;
-esac
-
-cfg_ensure
-cfg_load
 _sv_ensure_pid_guard() {
     [ -f "$CONFIG/pid_guard.conf" ] || return 0
     [ "$(conf_get enabled "$CONFIG/pid_guard.conf" 2>/dev/null)" = "1" ] || return 0
@@ -30,6 +19,23 @@ _sv_ensure_pid_guard() {
     sh "$MODDIR/pid_guard.sh" "${_sv_kmi:-unknown}" >/dev/null 2>&1 || true
 }
 
+if ! boot_gate_ok; then
+    if [ -f "$MODDIR/disable_autoload" ] && [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] \
+       && [ ! -f "$STATE/autoload_paused" ] && _cf_gate; then
+        _sv_ensure_pid_guard
+    fi
+    exit 0
+fi
+
+# 应用规则前校验：文件被改过就不下发规则
+_cf_gate || { echo "=== service: 文件被修改，跳过应用 ===" >> "$MODDIR/apply.log" 2>/dev/null; exit 0; }
+
+case "$(root_family)" in
+    KernelSU|APatch) exit 0 ;;
+esac
+
+cfg_ensure
+cfg_load
 [ "${auto_load:-1}" = "1" ] || { _sv_ensure_pid_guard; exit 0; }
 
 # 与 boot-completed 一致：只有应用真正跑完才清除开机守卫标记。

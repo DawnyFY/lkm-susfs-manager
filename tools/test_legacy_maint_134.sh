@@ -70,8 +70,8 @@ chk "kmi.sh suggest_kmi 默认回退 MODDIR" "$(grep -c '_sk_dir=\${2:-\${MODDIR
 chk "load.sh 内核已就绪分支与新鲜加载分支均调 pid_guard" "$(grep -c 'timeout 20 sh "\$MODDIR/pid_guard.sh"' "$MOD/load.sh")" "2"
 chk "pid_guard.sh 先落盘 ok 状态再统计 count_matched" "$(grep -c '^write_status ok "\$KMI_FULL" "\$SHORT" 0 "" "\$_pg_be"$' "$MOD/pid_guard.sh")" "1"
 chk "pid_guard.sh 兼容 /data/adb/ksud 与 insmod 回退" "$(grep -c 'PG_LOADER="insmod"' "$MOD/pid_guard.sh")" "1"
-chk "boot-completed.sh 独立兜底 pid_guard" "$(grep -c '_bc_ensure_pid_guard' "$MOD/boot-completed.sh")" "3"
-chk "service.sh 独立兜底 pid_guard" "$(grep -c '_sv_ensure_pid_guard' "$MOD/service.sh")" "3"
+chk "boot-completed.sh 独立兜底 pid_guard" "$(grep -c '_bc_ensure_pid_guard' "$MOD/boot-completed.sh")" "4"
+chk "service.sh 独立兜底 pid_guard" "$(grep -c '_sv_ensure_pid_guard' "$MOD/service.sh")" "4"
 
 # 10) 保存/应用速度与 UI 优化回归
 chk "strip_comment 零 fork 处理普通路径与行内注释" "$(MODDIR="$T" CONFIG="$T/config" STATE="$T/state" sh -c '. "'"$MOD"'/common.sh" >/dev/null 2>&1; printf "%s|%s|%s" "$(strip_comment "  /data/adb  ")" "$(strip_comment "# full comment")" "$(strip_comment "/data/local/tmp # inline")"')" "/data/adb||/data/local/tmp"

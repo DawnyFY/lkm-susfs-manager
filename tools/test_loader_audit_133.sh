@@ -94,7 +94,8 @@ for mode in success fallback timeout eexist; do
     test "$(grep -c 'marker=yes' "$M/state/calls")" = "$count"
     test "$(cat "$M/state/lkm_source")" = "$source"
     grep -q 'attempts=1$' "$M/state/calls"
-    [ "$count" != 2 ] || grep -q 'attempts=2$' "$M/state/calls"
+    # 单次加载内的 fork->official 回退只计 1 次尝试，避免一次用完 load_retry_max=2 自禁用模块
+    test "$(grep -c 'attempts=1$' "$M/state/calls")" = "$count"
     # Exercise the exact status source fields without unrelated host capability probes.
     awk '/^    _requested=official/,/^    printf '\''lkm_present/ { if ($0 !~ /printf '\''lkm_present/) print }' "$M/ctl.sh" > "$T/source.sh"
     actual=$(MODDIR="$M" STATE="$M/state" SUSFS_KIND=lkm use_fork_lkm=1 sh "$T/source.sh")

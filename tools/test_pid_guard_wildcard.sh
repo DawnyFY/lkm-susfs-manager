@@ -14,9 +14,14 @@ try() {
     sh -c '. "'"$CTL"'" >/dev/null 2>&1; validate "'"$TMP"'/c.conf" >/dev/null 2>&1' && echo OK || echo REJECT
 }
 
-chk "sh* 允许（尾部通配）" "$(try 'sh*')" "OK"
+chk "probe-* 允许（合法尾部通配）" "$(try 'probe-*')" "OK"
 chk "sh 允许（精确）" "$(try 'sh')" "OK"
-chk "sh,foo* 允许" "$(try 'sh,foo*')" "OK"
+chk "sh,probe-* 允许" "$(try 'sh,probe-*')" "OK"
+chk "sh* 拒绝（前缀过短）" "$(try 'sh*')" "REJECT"
+chk "sh,foo* 拒绝（前缀过短）" "$(try 'sh,foo*')" "REJECT"
+chk "system_* 拒绝（泛用前缀）" "$(try 'system_*')" "REJECT"
+chk "app_* 拒绝（泛用前缀）" "$(try 'app_*')" "REJECT"
+chk "com.* 拒绝（泛用前缀）" "$(try 'com.*')" "REJECT"
 chk "* 拒绝（裸通配）" "$(try '*')" "REJECT"
 chk "*sh 拒绝（前缀通配）" "$(try '*sh')" "REJECT"
 chk "*a* 拒绝（中间通配）" "$(try '*a*')" "REJECT"

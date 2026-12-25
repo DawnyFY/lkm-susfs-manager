@@ -31,6 +31,70 @@ static char pv_ver[PV_MAX] = "";     /* 伪装 version */
 static bool pv_version_ok, pv_osrel_ok, pv_vsig_ok;
 /* 诊断用：最近一次 /proc/version 改写看到的长度 */
 
+static void pv_trim_inplace(char *s)
+{
+    size_t len, start = 0;
+
+    len = strlen(s);
+    while (start < len && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n'))
+        start++;
+    if (start)
+        memmove(s, s + start, len - start + 1);
+    len = strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n'))
+        s[--len] = '\0';
+}
+
+static int pv_str_set(char *dst, const char *val)
+{
+    size_t len;
+    const char *p = val ? val : "";
+
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+        p++;
+    len = strlen(p);
+    while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t' || p[len - 1] == '\r' || p[len - 1] == '\n'))
+        len--;
+    if (len >= PV_MAX)
+        return -ENOSPC;
+    mutex_lock(&pv_lock);
+    if (len)
+        memcpy(dst, p, len);
+    dst[len] = '\0';
+    mutex_unlock(&pv_lock);
+    return 0;
+}
+
+static int pv_str_get(char *buf, const char *src)
+{
+    int n;
+
+    mutex_lock(&pv_lock);
+    n = scnprintf(buf, PAGE_SIZE, "%s\n", src);
+    mutex_unlock(&pv_lock);
+    return n;
+}
+
+static int pv_rel_set(const char *val, const struct kernel_param *kp)
+{
+    return pv_str_set(pv_rel, val);
+}
+
+static int pv_rel_get(char *buf, const struct kernel_param *kp)
+{
+    return pv_str_get(buf, pv_rel);
+}
+
+static int pv_ver_set(const char *val, const struct kernel_param *kp)
+{
+    return pv_str_set(pv_ver, val);
+}
+
+static int pv_ver_get(char *buf, const struct kernel_param *kp)
+{
+    return pv_str_get(buf, pv_ver);
+}
+
 #if IS_ENABLED(CONFIG_KRETPROBES)
 
 struct pv_seq_ctx { struct seq_file *seq; size_t start; };
@@ -109,19 +173,24 @@ static int pv_uts_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
 static int pv_uts_return(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
     struct pv_uts_ctx *c = (void *)ri->data;
+    char rel[PV_MAX];
     size_t n;
 
-    if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp)
+    /* On the EOF follow-up read (*ppos > 0), proc_do_uts_string sets *lenp = 0
+     * and returns 0. Never refill the buffer when *lenp == 0 or readers loop forever. */
+    if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp || *c->lenp == 0)
         return 0;
     if (!c->table || !c->table->procname || strcmp(c->table->procname, "osrelease"))
         return 0;
-    if (!pv_rel[0]) return 0;
+    strscpy(rel, pv_rel, sizeof(rel));
+    pv_trim_inplace(rel);
+    if (!rel[0]) return 0;
     /* 形状必须与真内核一致："<release>\n"，长度不含 NUL ——
      * 带 NUL 或不带换行本身就是可识别的特征。 */
-    n = strlen(pv_rel);
+    n = strlen(rel);
     if (n + 2 > c->cap)   /* 用入口处的容量判断，不能用返回时的 *lenp（那已是输出长度） */
         return 0;
-    memcpy(c->buffer, pv_rel, n);
+    memcpy(c->buffer, rel, n);
     ((char *)c->buffer)[n] = '\n';
     *c->lenp = n + 1;
     return 0;
@@ -148,14 +217,18 @@ static int pv_vsig_return(struct kretprobe_instance *ri, struct pt_regs *regs)
     struct seq_file *m = c->seq;
     char src[PV_MAX * 2];
     char dst[PV_MAX * 2];
-    size_t len, p = 0, out = 0;
+    char rel[PV_MAX];
+    size_t len, rlen, p = 0, out = 0;
     bool replaced = false;
 
     if (regs_return_value(regs) || !m || seq_has_overflowed(m) || m->count <= c->start)
         return 0;
-    if (!pv_rel[0]) return 0;
+    strscpy(rel, pv_rel, sizeof(rel));
+    pv_trim_inplace(rel);
+    rlen = strlen(rel);
+    if (!rlen) return 0;
     len = m->count - c->start;
-    if (len >= sizeof(src) || len + strlen(pv_rel) + 2 >= sizeof(dst))
+    if (len >= sizeof(src) || len + rlen + 2 >= sizeof(dst))
         return 0;
     memcpy(src, m->buf + c->start, len);
     src[len] = 0;
@@ -168,9 +241,9 @@ static int pv_vsig_return(struct kretprobe_instance *ri, struct pt_regs *regs)
         while (p < len && src[p] != ' ' && src[p] != '\n') p++;
         tok_len = p - tok_start;
         if (tok_len && !replaced && pv_looks_like_release(src + tok_start, tok_len) &&
-            out + strlen(pv_rel) + 1 < sizeof(dst)) {
-            memcpy(dst + out, pv_rel, strlen(pv_rel));
-            out += strlen(pv_rel);
+            out + rlen + 1 < sizeof(dst)) {
+            memcpy(dst + out, rel, rlen);
+            out += rlen;
             replaced = true;
         } else if (tok_len && out + tok_len + 1 < sizeof(dst)) {
             memcpy(dst + out, src + tok_start, tok_len);
@@ -255,13 +328,16 @@ static int pv_param_get(char *buf, const struct kernel_param *kp)
 static int pv_status_get(char *buf, const struct kernel_param *kp)
 {
     int n;
+    char rel[PV_MAX];
     mutex_lock(&pv_lock);
+    strscpy(rel, pv_rel, sizeof(rel));
+    pv_trim_inplace(rel);
 #if IS_ENABLED(CONFIG_KRETPROBES)
     n = scnprintf(buf, PAGE_SIZE,
                   "enabled=%d version=%d osrelease=%d version_signature=%d missed=%u release=%s\n",
                   pv_active, pv_version_ok, pv_osrel_ok, pv_vsig_ok,
                   READ_ONCE(pv_version_probe.nmissed),
-                  pv_rel[0] ? pv_rel : "-");
+                  rel[0] ? rel : "-");
 #else
     n = scnprintf(buf, PAGE_SIZE, "enabled=0 unsupported=kretprobes\n");
 #endif
@@ -270,12 +346,14 @@ static int pv_status_get(char *buf, const struct kernel_param *kp)
 }
 
 static const struct kernel_param_ops pv_ops = { .set = pv_param_set, .get = pv_param_get };
+static const struct kernel_param_ops pv_rel_ops = { .set = pv_rel_set, .get = pv_rel_get };
+static const struct kernel_param_ops pv_ver_ops = { .set = pv_ver_set, .get = pv_ver_get };
 static const struct kernel_param_ops pv_status_ops = { .get = pv_status_get };
 module_param_cb(proc_view, &pv_ops, NULL, 0600);
 MODULE_PARM_DESC(proc_view, "Rewrite /proc/version + osrelease views to match the uname spoof; default off");
-module_param_string(proc_view_release, pv_rel, PV_MAX, 0600);
+module_param_cb(proc_view_release, &pv_rel_ops, NULL, 0600);
 MODULE_PARM_DESC(proc_view_release, "release string returned by /proc/version and osrelease");
-module_param_string(proc_view_version, pv_ver, PV_MAX, 0600);
+module_param_cb(proc_view_version, &pv_ver_ops, NULL, 0600);
 MODULE_PARM_DESC(proc_view_version, "version string shown inside /proc/version parentheses");
 module_param_cb(proc_view_status, &pv_status_ops, NULL, 0444);
 

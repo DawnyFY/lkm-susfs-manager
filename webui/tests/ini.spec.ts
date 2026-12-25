@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countRules, getIni, pidConfBuild, setIni } from "../src/ini";
+import { countRules, getIni, normalizeCsv, pidConfBuild, setIni, validatePidComms, validatePidExcludes, validatePidUids } from "../src/ini";
 import { parseKV, b64Encode } from "../src/bridge";
 
 describe("config.ini 文本操作", () => {
@@ -50,6 +50,37 @@ describe("PID 配置生成", () => {
     expect(lines).toEqual(
       expect.arrayContaining(["target_uids=99000-99999", "target_comms=probe-*", "exclude_comms="])
     );
+  });
+
+  it("validatePidComms 严格校验通配符前缀", () => {
+    for (const ok of ["", "probe-*", "canProbe*", "ivecheck*", "com.foo*", "sh", "probe-*,canProbe*,ivecheck*"]) {
+      expect(validatePidComms(ok), `should accept: ${ok}`).toEqual({ ok: true });
+    }
+    for (const bad of ["*", "*a*", "probe**", "p*obe"]) {
+      expect(validatePidComms(bad).ok, `should reject pos: ${bad}`).toBe(false);
+      const r = validatePidComms(bad);
+      if (!r.ok) expect(r.code).toBe("pos");
+    }
+    for (const bad of [
+      "a*", "sh*", "com*", "app*",
+      "----*", "a---*", "ab..*",
+      "com.*", "COM.*", "org.*", "net.*",
+      "app_*", "android*", "android.*",
+      "system_*", "vendor_*", "zygote*", "kworker*",
+      "init*", "binder*", "media*", "thread*", "surface*",
+      "probe-*,com.*", "com.example.probe*",
+    ]) {
+      const r = validatePidComms(bad);
+      expect(r.ok, `should reject broad: ${bad}`).toBe(false);
+      if (!r.ok) expect(r.code).toBe("broad");
+    }
+    expect(validatePidComms("bad$comm").ok).toBe(false);
+    expect(normalizeCsv(" probe-*, canProbe* , ")).toBe("probe-*,canProbe*,");
+    expect(validatePidUids("99000-99999,10516").ok).toBe(true);
+    expect(validatePidUids("99999-99000").ok).toBe(false);
+    expect(validatePidUids("4294967296").ok).toBe(false);
+    expect(validatePidExcludes("nqiunativecheck").ok).toBe(true);
+    expect(validatePidExcludes("nqiu*").ok).toBe(false);
   });
 });
 

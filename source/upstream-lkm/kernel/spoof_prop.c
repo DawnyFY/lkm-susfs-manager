@@ -80,31 +80,32 @@ static void drop_page(struct page *pg)
 struct prop_rule {
 	const char *name;
 	const char *key;
+	const char *def_value;
 	char value[96];		/* room for a 64-char sha256 digest */
 };
 
 static struct prop_rule prop_rules[] = {
-	{ "ro.boot.verifiedbootstate",		"verifiedbootstate",	"green"		},
-	{ "ro.boot.flash.locked",		"flash.locked",		"1"		},
-	{ "ro.boot.vbmeta.device_state",	"vbmeta.device_state",	"locked"	},
-	{ "ro.boot.device_state",		"device_state",		"locked"	},
+	{ "ro.boot.verifiedbootstate",		"verifiedbootstate",	"green",	"green"		},
+	{ "ro.boot.flash.locked",		"flash.locked",		"1",		"1"		},
+	{ "ro.boot.vbmeta.device_state",	"vbmeta.device_state",	"locked",	"locked"	},
+	{ "ro.boot.device_state",		"device_state",		"locked",	"locked"	},
 	/* dm-verity status per partition, which an unlocked device reports as 2 ("not verified"). */
-	{ "partition.system.verified",		"partition_verified",	"1"		},
-	{ "partition.vendor.verified",		"partition_verified",	"1"		},
-	{ "partition.product.verified",		"partition_verified",	"1"		},
-	{ "partition.system_ext.verified",	"partition_verified",	"1"		},
-	{ "partition.odm.verified",		"partition_verified",	"1"		},
+	{ "partition.system.verified",		"partition_verified",	"1",		"1"		},
+	{ "partition.vendor.verified",		"partition_verified",	"1",		"1"		},
+	{ "partition.product.verified",		"partition_verified",	"1",		"1"		},
+	{ "partition.system_ext.verified",	"partition_verified",	"1",		"1"		},
+	{ "partition.odm.verified",		"partition_verified",	"1",		"1"		},
 	/* Alignment with the certificate the keystore layer signs.  Empty value = not configured,
 	 * leave the property alone: a stack that publishes nothing must not get invented values. */
-	{ "ro.boot.vbmeta.digest",			"vbmeta.digest",	"" },
-	{ "ro.build.version.security_patch",		"security_patch",	"" },
-	{ "ro.vendor.build.security_patch",		"vendor_patch",		"" },
-	{ "ro.bootimage.build.version.security_patch",	"boot_patch",		"" },
+	{ "ro.boot.vbmeta.digest",			"vbmeta.digest",	"", "" },
+	{ "ro.build.version.security_patch",		"security_patch",	"", "" },
+	{ "ro.vendor.build.security_patch",		"vendor_patch",		"", "" },
+	{ "ro.bootimage.build.version.security_patch",	"boot_patch",		"", "" },
 	/* Device identity shown next to the certificate.  A keybox carries the manufacturer it was
 	 * issued for in its RKP provisioning map, so a mismatch there is itself a finding. */
-	{ "ro.product.manufacturer",		"manufacturer",		"" },
-	{ "ro.product.vendor.manufacturer",	"manufacturer",		"" },
-	{ "ro.product.odm.manufacturer",	"manufacturer",		"" },
+	{ "ro.product.manufacturer",		"manufacturer",		"", "" },
+	{ "ro.product.vendor.manufacturer",	"manufacturer",		"", "" },
+	{ "ro.product.odm.manufacturer",	"manufacturer",		"", "" },
 };
 
 /* Property areas that can hold the boot surface.  Absent areas are simply skipped. */
@@ -166,9 +167,10 @@ static bool prop_record_ok(const u8 *buf, loff_t size, loff_t name_off, const ch
 	if (!prop_in_range(buf, size, name_off, 1) || buf[name_off] == 0)
 		return false;
 	{
-		size_t name_len = strnlen((const char *)buf + name_off, 32);
+		size_t max_name = min_t(size_t, 64, (size_t)(size - name_off));
+		size_t name_len = strnlen((const char *)buf + name_off, max_name);
 
-		if (name_len == 0 || name_len >= 32)
+		if (name_len == 0 || name_len >= max_name)
 			return false;
 		if (!prop_in_range(buf, size, name_off, name_len + 1) || buf[name_off + name_len] != 0)
 			return false;
@@ -218,7 +220,7 @@ static int prop_patch_page_cache(struct file *f, u8 *buf, loff_t size, bool *pag
 }
 
 /* The module's own configuration dir first, then the integration file another stack writes. */
-#define SPOOF_PROP_CFG		"/data/adb/susfs_allinone/config/prop_spoof.conf"
+#define SPOOF_PROP_CFG		"/data/adb/modules/susfs_allinone/config/prop_spoof.conf"
 #define SPOOF_PROP_CFG_ALT	"/data/adb/blcompat/targets.conf"
 
 /* Flat "key = value" config.  Anything unparsable is ignored per key, so a typo in one line
@@ -274,28 +276,50 @@ static void spoof_prop_load_one(const char *path)
 			end[-1] = 0;
 		if (!*k || !*v || strlen(v) >= sizeof(prop_rules[0].value))
 			continue;
-		for (i = 0; i < ARRAY_SIZE(prop_rules); i++) {
-			/* No break: several properties share one config key (the three OEM
-			 * manufacturer slots) and all of them have to receive the value. */
-			if (!strcmp(k, prop_rules[i].key)) {
-				/* 手写受限拷贝：strscpy 的变长版本会拉进 KASAN 拦截器 */
-				size_t vi = 0;
+		{
+			bool matched = false;
 
-				while (v[vi] && vi + 1 < sizeof(prop_rules[i].value)) {
-					prop_rules[i].value[vi] = v[vi];
-					vi++;
+			for (i = 0; i < ARRAY_SIZE(prop_rules); i++) {
+				/* No break: several properties share one config key (the three OEM
+				 * manufacturer slots) and all of them have to receive the value. */
+				if (!strcmp(k, prop_rules[i].key)) {
+					/* 手写受限拷贝：strscpy 的变长版本会拉进 KASAN 拦截器 */
+					size_t vi = 0;
+
+					while (v[vi] && vi + 1 < sizeof(prop_rules[i].value)) {
+						prop_rules[i].value[vi] = v[vi];
+						vi++;
+					}
+					prop_rules[i].value[vi] = 0;
+					matched = true;
 				}
-				prop_rules[i].value[vi] = 0;
 			}
+			if (matched)
+				SP_LOG("cfg %s = %s\n", k, v);
 		}
-		if (i)
-			SP_LOG("cfg %s = %s\n", k, v);
 	}
 	kvfree(buf);
 }
 
+static void spoof_prop_reset_defaults(void)
+{
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(prop_rules); i++) {
+		const char *d = prop_rules[i].def_value ? prop_rules[i].def_value : "";
+		size_t vi = 0;
+
+		while (d[vi] && vi + 1 < sizeof(prop_rules[i].value)) {
+			prop_rules[i].value[vi] = d[vi];
+			vi++;
+		}
+		prop_rules[i].value[vi] = 0;
+	}
+}
+
 static void spoof_prop_load_cfg(void)
 {
+	spoof_prop_reset_defaults();
 	spoof_prop_load_one(SPOOF_PROP_CFG_ALT);
 	spoof_prop_load_one(SPOOF_PROP_CFG);
 }
@@ -434,9 +458,11 @@ static int spoof_prop_param_set(const char *val, const struct kernel_param *kp)
 
 	if (rc)
 		return rc;
-	if (spoof_prop_resolve())
-		return -EOPNOTSUPP;	/* 该内核缺符号：整层不可用，写参数不会生效 */
 	mutex_lock(&spoof_prop_lock);
+	if (spoof_prop_resolve()) {
+		mutex_unlock(&spoof_prop_lock);
+		return -EOPNOTSUPP;	/* 该内核缺符号：整层不可用，写参数不会生效 */
+	}
 	if (enable)
 		spoof_prop_last = spoof_prop_apply();
 	else
