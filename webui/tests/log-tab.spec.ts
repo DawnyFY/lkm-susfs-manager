@@ -79,4 +79,39 @@ describe("日志页异步恢复", () => {
     wrapper = undefined;
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("支持分区切换、仅告警/错误筛选与关键词搜索", async () => {
+    api.getLogs.mockResolvedValue([
+      "===== load.log =====",
+      "=== SUSFS 管理器 load 2026-12-29 12:00:00 ===",
+      "[!] insmod failed rc=8",
+      "===== apply.log =====",
+      "[+] sus_path /data/adb",
+      "[=] sus_path: 已有 3 条规则保持不变",
+      "===== crash =====",
+      "无崩溃记录",
+      "===== stats.log =====",
+      "[2026-12-29 12:00:02] stats: reported version_code=27",
+    ].join("\n"));
+    await openLog();
+    expect(wrapper!.find('[data-testid="log-tab-load"]').exists()).toBe(true);
+    expect(wrapper!.find('[data-testid="log-tab-crash"]').exists()).toBe(true);
+
+    // 切到 apply 段
+    await wrapper!.find('[data-testid="log-tab-apply"]').trigger("click");
+    expect(wrapper!.find('[data-testid="log-view"]').text()).toContain("sus_path /data/adb");
+    expect(wrapper!.find('[data-testid="log-view"]').text()).not.toContain("insmod failed");
+
+    // 切回 all 并开「告警/错误」筛选
+    await wrapper!.find('[data-testid="log-tab-all"]').trigger("click");
+    await wrapper!.find('[data-testid="log-level-issues"]').trigger("click");
+    expect(wrapper!.find('[data-testid="log-view"]').text()).toContain("insmod failed");
+    expect(wrapper!.find('[data-testid="log-view"]').text()).not.toContain("已有 3 条规则");
+
+    // 切回全部级别并关键词搜索
+    await wrapper!.find('[data-testid="log-level-all"]').trigger("click");
+    await wrapper!.find('[data-testid="log-search"]').setValue("version_code=27");
+    expect(wrapper!.find('[data-testid="log-view"]').text()).toContain("version_code=27");
+    expect(wrapper!.find('[data-testid="log-view"]').text()).not.toContain("insmod failed");
+  });
 });

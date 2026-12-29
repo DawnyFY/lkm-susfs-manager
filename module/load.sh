@@ -8,12 +8,21 @@ STATE=$MODDIR/state
 LOG=$MODDIR/load.log
 mkdir -p "$STATE" 2>/dev/null
 
-# 日志追加写（保留冷启动历史），超过 64KB 时只留最近 200 行
-if [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null)" -gt 65536 ]; then
-    tail -n 200 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
-fi
+# 日志追加写（保留冷启动历史），超过 64KB 或含 NUL 字节时只留最近 250 行
+log_trim_file "$LOG" 65536 250
 exec >>"$LOG" 2>&1
-echo "=== SUSFS 管理器 load $(now_stamp) ==="
+_ld_t0=$(awk '{printf "%d", $1*1000}' /proc/uptime 2>/dev/null)
+_ld_ver=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -1)
+_ld_mode=${1:-boot}
+_ld_elapsed() {
+    case "$_ld_t0" in ''|*[!0-9]*) echo "?"; return ;; esac
+    _ld_t1=$(awk '{printf "%d", $1*1000}' /proc/uptime 2>/dev/null)
+    case "$_ld_t1" in ''|*[!0-9]*) echo "?"; return ;; esac
+    _ld_ms=$((_ld_t1 - _ld_t0))
+    [ "$_ld_ms" -lt 0 ] && _ld_ms=0
+    awk -v m="$_ld_ms" 'BEGIN{printf "%.2fs", m/1000}'
+}
+echo "=== SUSFS 管理器 load $(now_stamp) [v${_ld_ver:-?} | boot=$(log_boot_tag) | ${_ld_mode}] ==="
 echo "[i] root: $(root_family)"
 
 # 加载前校验：文件被改过就不注入内核
@@ -223,6 +232,7 @@ echo 0 > "$STATE/fail_count"
         sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
     fi
     load_guard_ok
+    echo "[i] load 完成（耗时 $(_ld_elapsed)，kmi=${_pg_kmi:-unknown}，来源=ready）"
     echo "=== load ok ==="
     exit 0
 fi
@@ -525,5 +535,6 @@ else
     sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
 fi
 load_guard_ok
+echo "[i] load 完成（耗时 $(_ld_elapsed)，kmi=${KMI:-unknown}，来源=${LKM_SRC:-${VARIANT:-unknown}}）"
 echo "=== load ok ==="
 exit 0

@@ -1313,3 +1313,127 @@ body.modal-open {
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* ---------------- 日志页 ---------------- */
+.log-sections {
+  margin-bottom: 10px;
+}
+
+.log-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(225, 29, 72, 0.14);
+  color: var(--bad);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.log-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.log-filter-row,
+.log-search-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.log-chip {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--card-2);
+  color: var(--text-2);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.log-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.log-chip.issues.active {
+  background: rgba(225, 29, 72, 0.12);
+  border-color: rgba(225, 29, 72, 0.36);
+  color: var(--bad);
+}
+
+.log-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.log-count {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.log-search {
+  flex: 1 1 140px;
+  min-width: 120px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.log-view {
+  max-height: 54vh;
+  min-height: 180px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  -webkit-overflow-scrolling: touch;
+}
+
+.log-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.log-line.log-sec {
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.log-line.log-err {
+  color: var(--bad);
+  background: rgba(225, 29, 72, 0.09);
+}
+
+.log-line.log-ok {
+  color: var(--ok);
+}
+
+.log-line.log-dim {
+  color: var(--text-3);
+}

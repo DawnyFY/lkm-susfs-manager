@@ -717,21 +717,21 @@ case "$1" in
             echo "result=ok"
         else
             echo "lkm=0"
-            if grep -q "load skip" "$MODDIR/load.log" 2>/dev/null; then
+            if log_read_clean "$MODDIR/load.log" | grep -q "load skip"; then
                 echo "result=nomatch"
-            elif grep -qE "susfs_insmod 失败|insmod .*失败|缺少 .* 的 LKM" "$MODDIR/load.log" 2>/dev/null; then
+            elif log_read_clean "$MODDIR/load.log" | grep -qE "susfs_insmod 失败|insmod .*失败|缺少 .* 的 LKM"; then
                 echo "result=insmod_failed"
             else
                 echo "result=not_loaded"
             fi
         fi
         echo "fail_count=$(cat "$STATE/fail_count" 2>/dev/null || echo 0)"
-        _r=$(grep -E "未能匹配内核|susfs_insmod 失败|缺少 .* 的 LKM|无法读取内核版本|safe mode" "$MODDIR/load.log" 2>/dev/null | tail -1)
+        _r=$(log_read_clean "$MODDIR/load.log" | grep -E "未能匹配内核|susfs_insmod 失败|缺少 .* 的 LKM|无法读取内核版本|safe mode" | tail -1)
         echo "reason=$_r"
-        _last=$(grep -n "=== SUSFS 管理器 load" "$MODDIR/load.log" 2>/dev/null | tail -1 | cut -d: -f1)
+        _last=$(log_read_clean "$MODDIR/load.log" | grep -n "=== SUSFS 管理器 load" | tail -1 | cut -d: -f1)
         if [ -n "$_last" ]; then
             echo "--- lastrun ---"
-            tail -n +"$_last" "$MODDIR/load.log" | head -n 10
+            log_read_clean "$MODDIR/load.log" | tail -n +"$_last" | head -n 10
         fi
         ;;
     load)
@@ -905,9 +905,21 @@ case "$1" in
             echo "===== status ====="
             sh "$MODDIR/ctl.sh" status 2>&1
             echo "===== load.log (tail 200) ====="
-            tail -n 200 "$MODDIR/load.log" 2>/dev/null
+            log_read_clean "$MODDIR/load.log" 200
+            _el_ll=$(log_read_clean "$MODDIR/load.log" | wc -l | tr -d ' ')
+            case "$_el_ll" in ''|*[!0-9]*) _el_ll=0 ;; esac
+            if [ "$_el_ll" -le 2 ] && [ -s "$MODDIR/load.log.1" ]; then
+                echo "===== load.log.1 (tail 100) ====="
+                log_read_clean "$MODDIR/load.log.1" 100
+            fi
             echo "===== apply.log (tail 300) ====="
-            tail -n 300 "$MODDIR/apply.log" 2>/dev/null
+            log_read_clean "$MODDIR/apply.log" 300
+            _el_al=$(log_read_clean "$MODDIR/apply.log" | wc -l | tr -d ' ')
+            case "$_el_al" in ''|*[!0-9]*) _el_al=0 ;; esac
+            if [ "$_el_al" -le 2 ] && [ -s "$MODDIR/apply.log.1" ]; then
+                echo "===== apply.log.1 (tail 100) ====="
+                log_read_clean "$MODDIR/apply.log.1" 100
+            fi
             echo "===== pstore (crash summary) ====="
             _el_pdir=$(_pstore_dir)
             _el_pout=""
@@ -927,6 +939,18 @@ case "$1" in
             else
                 echo "none"
             fi
+            echo "===== crash_dmesg.txt (tail 80) ====="
+            if [ -s "$STATE/crash_dmesg.txt" ]; then
+                log_read_clean "$STATE/crash_dmesg.txt" 80
+            else
+                echo "none"
+            fi
+            echo "===== stats.log (tail 50) ====="
+            if [ -s "$STATE/stats.log" ]; then
+                log_read_clean "$STATE/stats.log" 50
+            else
+                echo "none"
+            fi
         } > "$_out" 2>/dev/null
         if [ -s "$_out" ]; then
             chmod 600 "$_out" 2>/dev/null
@@ -937,10 +961,83 @@ case "$1" in
         fi
         ;;
     log)
-        echo "===== load.log ====="
-        tail -n 80 "$MODDIR/load.log" 2>/dev/null
-        echo "===== apply.log ====="
-        tail -n 120 "$MODDIR/apply.log" 2>/dev/null
+        _lg_sec=${2:-all}
+        case "$_lg_sec" in
+            load)
+                echo "===== load.log ====="
+                log_read_clean "$MODDIR/load.log" 120
+                ;;
+            apply)
+                echo "===== apply.log ====="
+                log_read_clean "$MODDIR/apply.log" 180
+                ;;
+            crash)
+                echo "===== crash ====="
+                _lg_pdir=$(_pstore_dir)
+                _lg_pout=""
+                if [ -d "$_lg_pdir" ]; then
+                    _lg_pout=$(
+                        for _lg_pf in "$_lg_pdir"/*; do
+                            [ -r "$_lg_pf" ] || continue
+                            _lg_ctx=$(pstore_fault_context "$_lg_pf")
+                            [ -n "$_lg_ctx" ] || continue
+                            echo "--- ${_lg_pf##*/} ---"
+                            printf '%s\n' "$_lg_ctx"
+                        done | head -n 80
+                    )
+                fi
+                if [ -n "$_lg_pout" ]; then
+                    printf '%s\n' "$_lg_pout"
+                fi
+                if [ -s "$STATE/crash_dmesg.txt" ]; then
+                    echo "--- crash_dmesg.txt ---"
+                    log_read_clean "$STATE/crash_dmesg.txt" 40
+                fi
+                [ -z "$_lg_pout" ] && [ ! -s "$STATE/crash_dmesg.txt" ] && echo "无崩溃记录"
+                ;;
+            stats)
+                echo "===== stats.log ====="
+                if [ -s "$STATE/stats.log" ]; then
+                    log_read_clean "$STATE/stats.log" 40
+                else
+                    echo "无统计记录"
+                fi
+                ;;
+            all|*)
+                echo "===== load.log ====="
+                log_read_clean "$MODDIR/load.log" 120
+                echo "===== apply.log ====="
+                log_read_clean "$MODDIR/apply.log" 180
+                echo "===== crash ====="
+                _lg_pdir=$(_pstore_dir)
+                _lg_pout=""
+                if [ -d "$_lg_pdir" ]; then
+                    _lg_pout=$(
+                        for _lg_pf in "$_lg_pdir"/*; do
+                            [ -r "$_lg_pf" ] || continue
+                            _lg_ctx=$(pstore_fault_context "$_lg_pf")
+                            [ -n "$_lg_ctx" ] || continue
+                            echo "--- ${_lg_pf##*/} ---"
+                            printf '%s\n' "$_lg_ctx"
+                        done | head -n 80
+                    )
+                fi
+                if [ -n "$_lg_pout" ]; then
+                    printf '%s\n' "$_lg_pout"
+                fi
+                if [ -s "$STATE/crash_dmesg.txt" ]; then
+                    echo "--- crash_dmesg.txt ---"
+                    log_read_clean "$STATE/crash_dmesg.txt" 40
+                fi
+                [ -z "$_lg_pout" ] && [ ! -s "$STATE/crash_dmesg.txt" ] && echo "无崩溃记录"
+                echo "===== stats.log ====="
+                if [ -s "$STATE/stats.log" ]; then
+                    log_read_clean "$STATE/stats.log" 40
+                else
+                    echo "无统计记录"
+                fi
+                ;;
+        esac
         ;;
     clear_log)
         # WebUI 日志页的「清理」：把当前日志轮转成 .1（保留最后一轮便于回看），
@@ -956,6 +1053,9 @@ case "$1" in
             printf '=== %s 已被清理 %s（上一份保留为 %s.1）===\n' "$_cl_f" "$(now_stamp)" "$_cl_f" >> "$_cl_p" 2>/dev/null
             _cl_n=$((_cl_n + 1))
         done
+        if [ -s "$STATE/stats.log" ]; then
+            mv -f "$STATE/stats.log" "$STATE/stats.log.1" 2>/dev/null || : > "$STATE/stats.log" 2>/dev/null
+        fi
         printf 'cleared=%s\n' "$_cl_n"
         ;;
     clear_logs)
@@ -965,6 +1065,7 @@ case "$1" in
             [ -f "$_cls_f" ] || continue
             rm -f "$_cls_f" 2>/dev/null && _cls_n=$((_cls_n + 1))
         done
+        rm -f "$STATE/stats.log" "$STATE/stats.log.1" 2>/dev/null
         printf 'removed=%s\n' "$_cls_n"
         ;;
     get_config)
@@ -1121,7 +1222,7 @@ case "$1" in
         # apply.sh 自己把 stdout 重定向进 apply.log，所以摘要要从日志尾部取
         sh "$MODDIR/apply.sh" >/dev/null 2>&1
         _sa_arc=$?
-        tail -n 2 "$MODDIR/apply.log" 2>/dev/null
+        log_read_clean "$MODDIR/apply.log" 2
         _sa_rules=$(awk '/^path=/ && !/\[ours:/ {p=$1; sub(/^path=/,"",p); if (!seen[p]++) n++} END {print n+0}' /proc/susfs_path 2>/dev/null)
         case "$_sa_rules" in ''|*[!0-9]*) _sa_rules=0 ;; esac
         _sa_res=$(cat "$STATE/apply_result" 2>/dev/null)

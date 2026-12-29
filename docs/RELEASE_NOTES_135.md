@@ -1,6 +1,6 @@
 # LKM SUSFS管理器 v1.3.5
 
-> 产物 45,538,070 B / `986d6547caf8bef1` / manifest `d37d61e1…`（71 文件）
+> 产物 45,542,007 B / `0ee975d6c46810f9` / manifest `618eabfd…`（71 文件）
 
 1.3.5 新增元旦红金主题（`newyear`）与节日徽章，在 fork LKM 中修复 `LSPosed v2.x` 管理器在隐藏 `/data/adb` 时的闪退冲突，修复 fork LKM `spoof_prop` 在 CFI 内核上的必现 panic 重启及 `bl_hide`/`proc_view`/`generic_pid_guard` 在 5.10/5.15 LLVM-CFI + BTI 内核上的 `kretprobe` 崩溃风险，并为 `generic_pid_guard` 增加独立防崩溃循环守卫与 pstore 日志导出。
 
@@ -64,6 +64,13 @@
 - **`proc_view` 状态机与栈帧收敛**：`proc_view.c` 新增 `pv_synced` 避免外部 `set_uname default default` 还原被 `pv_explicit` 锁死，回调局部缓冲收敛至 `PV_RW_ARG` 并经 DDK 重建全部 8 套 fork KO。
 - **脚本与边界一致性**：`common.sh` `apply_proc_view()` 将 `default` 归一化为空、长度上限对齐内核 `utsname` 64 字符并在目标一致时跳过重复重载；`pstore_fault_context()` 剥离 NUL 字节并向上回溯 12 行保留 `5.10/5.15` LLVM CFI 头；`ctl.sh switches_apply` 在 fork LKM + `spoof_uname=1` 下同步维持 `proc_view=1`；`load.sh` 早退分支优先尊重 `force_kmi`。
 - **WebUI 与门禁加固**：`PidTab.vue` 保存并重载成功后若后置状态刷新失败不再误报保存失败；`check_cfi_sites.py` 扩展 `sus_path_caller_holds_inode` / `susfs_uname_` 函数覆盖并清理临时目录；`.gitignore` 新增 `build/`。
+
+## 优化：模块日志与 WebUI 日志页
+
+- **去 `<NUL>` 污染与防膨胀**：`common.sh` 新增 `log_read_clean`、`log_trim_file`（PID 隔离临时文件 + 仅在超限或含 `<NUL>` 时重写）、`stats_log`（带时间戳、32 KB 上限）与 `log_boot_tag`；修复掉电/panic 残留 `<NUL>` 字节导致导出日志变成二进制文件或 `grep` 失效的问题。
+- **结构化头部、耗时与降噪**：`load.sh` / `apply.sh` 头部增加 `[v版本 | boot=短ID | boot/manual]`，尾部输出结构化耗时汇总；`apply.sh` 折叠重复的「已存在」与「无命中跳过」噪声；`pid_guard.sh`、`post-fs-data.sh`、`service.sh`、`boot-completed.sh` 补齐时间戳。
+- **读取、导出与清理增强**：`ctl.sh log` 支持 `load` / `apply` / `crash` / `stats` 分区；`export_log` 保证零 `<NUL>`、附带 `crash_dmesg.txt` 与 `stats.log`，刚清理日志后自动回退附带 `.1` 备份；`loadstatus` 兼容含 `<NUL>` 的日志；`clear_log` / `clear_logs` 同步轮转/清理 `stats.log`。
+- **WebUI 日志页升级**：`LogTab.vue` 新增分区切换与告警计数角标、「全部级别 / 告警与错误」筛选、关键词搜索、独立滚动视口（底部按钮常驻可见）、语义行着色、「到底部」与「复制」（兼容老 WebView 回退）。
 
 ## 已知限制
 

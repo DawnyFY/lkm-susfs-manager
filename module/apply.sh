@@ -6,13 +6,32 @@ MODDIR=/data/adb/modules/susfs_allinone
 LOG=$MODDIR/apply.log
 mkdir -p "$STATE" 2>/dev/null
 
-# 日志过大时只保留最近 500 行
-if [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null)" -gt 262144 ]; then
-    tail -n 500 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
-fi
+# 日志过大或含 NUL 字节时只保留最近 600 行
+log_trim_file "$LOG" 262144 600
 exec >>"$LOG" 2>&1
+_ap_t0=$(awk '{printf "%d", $1*1000}' /proc/uptime 2>/dev/null)
+_ap_ver=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -1)
+_ap_mode=manual
+[ "${AUTOLOAD:-0}" = "1" ] && _ap_mode=boot
+_ap_elapsed() {
+    case "$_ap_t0" in ''|*[!0-9]*) echo "?"; return ;; esac
+    _ap_t1=$(awk '{printf "%d", $1*1000}' /proc/uptime 2>/dev/null)
+    case "$_ap_t1" in ''|*[!0-9]*) echo "?"; return ;; esac
+    _ap_ms=$((_ap_t1 - _ap_t0))
+    [ "$_ap_ms" -lt 0 ] && _ap_ms=0
+    awk -v m="$_ap_ms" 'BEGIN{printf "%.2fs", m/1000}'
+}
+_ap_skips=""
+_ap_note_skip() {
+    case " $_ap_skips " in
+        *" $1 "*) ;;
+        *) _ap_skips="${_ap_skips:+$_ap_skips }$1" ;;
+    esac
+}
+_sp_added=0
+_sp_kept=0
 echo ""
-echo "=== apply $(now_stamp) ==="
+echo "=== apply $(now_stamp) [v${_ap_ver:-?} | boot=$(log_boot_tag) | ${_ap_mode}] ==="
 echo "[i] root: $(root_family)"
 
 set_description() {
@@ -176,6 +195,7 @@ if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules
     set_description "✅ 运行中 | $_fp_rules 条规则 | $_fp_kmi | $_fp_ver"
     _set_apply_result success
     echo "[i] 描述已更新：运行中 | $_fp_rules 条规则 | $_fp_kmi"
+    echo "[i] 汇总: 规则=$_fp_rules（快速路径）耗时=$(_ap_elapsed)"
     echo "=== apply ok (unchanged) ==="
     exit 0
 fi
@@ -571,7 +591,7 @@ if [ -f "$CONFIG/sus_path.txt" ]; then
             continue
         fi
         if [ "$_sp_present" = "1" ]; then
-            echo "[=] sus_path $path (已存在)"
+            _sp_kept=$((_sp_kept + 1))
         elif [ ! -e "$path" ]; then
             # 路径不存在：内核必然拒绝，但这属于「用户配置里的失效条目」，
             # 不该计入规则失败 —— 服务器日志里有用户因此累积到 70 条失败，
@@ -580,6 +600,7 @@ if [ -f "$CONFIG/sus_path.txt" ]; then
             _rule_missing=$((_rule_missing + 1))
         elif susfs_path_add "$path"; then
             record_our_path "$path"
+            _sp_added=$((_sp_added + 1))
             echo "[+] sus_path $path"
         else
             # 符号链接/别名目标可能排在配置后面（如 /data/adb/ksu/susfs4ksu -> /data/adb/susfs4ksu）
@@ -592,6 +613,7 @@ if [ -f "$CONFIG/sus_path.txt" ]; then
             [ -n "$_sp_rp" ] || continue
             if susfs_path_node_has "$_sp_rp"; then
                 record_our_path "$_sp_rp"
+                _sp_added=$((_sp_added + 1))
                 echo "[+] sus_path $_sp_rp（别名规则已生效）"
             else
                 echo "[=] sus_path $_sp_rp (失败)"
@@ -599,6 +621,7 @@ if [ -f "$CONFIG/sus_path.txt" ]; then
             fi
         done < "$_sp_retry_file"
     fi
+    [ "$_sp_kept" -gt 0 ] && echo "[=] sus_path: 已有 $_sp_kept 条规则保持不变"
     rm -f "$_sp_retry_file" 2>/dev/null
 fi
 
@@ -879,9 +902,10 @@ add_sus_path_safe() {
         return 0
     fi
     if susfs_path_node_has "$_p"; then
-        echo "[=] sus_path $_p (已存在)"
+        _sp_kept=$((_sp_kept + 1))
     elif susfs_path_add "$_p"; then
         record_our_path "$_p"
+        _sp_added=$((_sp_added + 1))
         echo "[+] sus_path $_p"
     else
         echo "[=] sus_path $_p (失败)"
@@ -896,7 +920,7 @@ if [ "$hide_compat_matrix" = "1" ]; then
         _n=$((_n + 1))
         add_sus_path_safe "$_p"
     done
-    [ "$_n" = "0" ] && echo "[i] 未发现 compat_matrix，跳过"
+    [ "$_n" = "0" ] && _ap_note_skip compat_matrix
 fi
 
 if [ "$hide_revanced" = "1" ]; then
@@ -907,7 +931,7 @@ if [ "$hide_revanced" = "1" ]; then
         add_sus_path_safe "$_d"
         [ -d "$_d/system" ] && add_sus_path_safe "$_d/system"
     done
-    [ "$_n" = "0" ] && echo "[i] 未发现 revanced / youtube / microg 模块，跳过"
+    [ "$_n" = "0" ] && _ap_note_skip revanced
 fi
 
 if [ "$hide_custom_rom" = "1" ]; then
@@ -917,13 +941,13 @@ if [ "$hide_custom_rom" = "1" ]; then
         _n=$((_n + 1))
         add_sus_path_safe "$_p"
     done
-    [ "$_n" = "0" ] && echo "[i] 未发现自定义 ROM 痕迹，跳过（官方系统属正常）"
+    [ "$_n" = "0" ] && _ap_note_skip custom_rom
 fi
 
 if [ "$hide_ksu_loop" = "1" ]; then
     _loops=$(grep -E "^/dev/block/loop[0-9]+ /data/adb" /proc/mounts 2>/dev/null | cut -d" " -f2 | sort -u)
     if [ -z "$_loops" ]; then
-        echo "[i] 未发现 /data/adb 下的 loop 挂载，跳过 KSU LOOP 隐藏"
+        _ap_note_skip ksu_loop
     else
         while IFS= read -r _m; do
             [ -n "$_m" ] || continue
@@ -968,7 +992,7 @@ fi
 
 # 6. sus_mount
 if [ -f "$CONFIG/sus_mount.txt" ]; then
-    _sm_ok=0; _sm_bad=0
+    _sm_ok=0; _sm_bad=0; _sm_kept=0
     while IFS= read -r _line || [ -n "$_line" ]; do
         path=$(clean_entry "$_line")
         [ -n "$path" ] || continue
@@ -978,7 +1002,7 @@ if [ -f "$CONFIG/sus_mount.txt" ]; then
         esac
         # 优先用上游现行接口（r18.5+ 的前缀表），旧 LKM 才回退 add_sus_mount
         if hide_mounts_has "$path"; then
-            echo "[=] hide_mounts $path (已在表中，跳过)"
+            _sm_kept=$((_sm_kept + 1))
         elif hide_mounts_add "$path"; then
             _sm_ok=$((_sm_ok + 1))
             record_own_hide_mount "$path"
@@ -987,11 +1011,12 @@ if [ -f "$CONFIG/sus_mount.txt" ]; then
             sus_mount_add_once "$path"
             case $? in
                 0) _sm_ok=$((_sm_ok + 1)); echo "[+] sus_mount $path" ;;
-                2) echo "[=] sus_mount $path (本次开机已添加，跳过)" ;;
+                2) _sm_kept=$((_sm_kept + 1)) ;;
                 *) _sm_bad=$((_sm_bad + 1)); echo "[=] sus_mount $path (失败)" ;;
             esac
         fi
     done < "$CONFIG/sus_mount.txt"
+    [ "$_sm_kept" -gt 0 ] && echo "[=] hide_mounts/sus_mount: 已有 $_sm_kept 条跳过"
     _rule_fails=$((_rule_fails + _sm_bad))
     if [ "$_sm_ok" = "0" ] && [ "$_sm_bad" -gt 0 ]; then
         echo "[!] add_sus_mount 不可用（上游已 deprecated），标记为不支持"
@@ -1006,7 +1031,7 @@ if [ -f "$CONFIG/sus_map.txt" ]; then
             echo "[i] 内核未提供 /proc/susfs_map（需 r18.5+），跳过 sus_map"
         fi
     else
-        _map_n=0; _map_ok=0; _map_bad=0
+        _map_n=0; _map_ok=0; _map_bad=0; _map_kept=0
         while IFS= read -r _line || [ -n "$_line" ]; do
             path=$(clean_entry "$_line")
             [ -n "$path" ] || continue
@@ -1022,13 +1047,14 @@ if [ -f "$CONFIG/sus_map.txt" ]; then
             sus_map_add_once "$path"
             case $? in
                 0) _map_ok=$((_map_ok + 1)); echo "[+] sus_map $path" ;;
-                2) echo "[=] sus_map $path (本次开机已添加，跳过)" ;;
+                2) _map_kept=$((_map_kept + 1)) ;;
                 *) _map_bad=$((_map_bad + 1)); echo "[=] sus_map $path (失败)" ;;
             esac
 
         done < "$CONFIG/sus_map.txt"
+        [ "$_map_kept" -gt 0 ] && echo "[=] sus_map: 已有 $_map_kept 条跳过"
         _rule_fails=$((_rule_fails + _map_bad))
-        [ "$_map_n" = "0" ] && echo "[i] sus_map.txt 为空，跳过"
+        [ "$_map_n" = "0" ] && _ap_note_skip sus_map
         [ "$_map_ok" -gt 60 ] && echo "[!] sus_map 规则数 $_map_ok 接近上限 64"
         [ "$_map_ok" = "0" ] && [ "$_map_bad" -gt 0 ] && echo "[!] /proc/susfs_map 写入失败，请确认内核支持"
     fi
@@ -1043,7 +1069,7 @@ if [ -f "$CONFIG/try_umount.txt" ]; then
             echo "[i] 本内核未实现 try_umount 命令，跳过"
         fi
     else
-    _tu_ok=0; _tu_bad=0
+    _tu_ok=0; _tu_bad=0; _tu_kept=0
     while IFS= read -r _line || [ -n "$_line" ]; do
         path=$(clean_entry "$_line")
         [ -n "$path" ] || continue
@@ -1054,10 +1080,11 @@ if [ -f "$CONFIG/try_umount.txt" ]; then
         try_umount_add_once "$path"
         case $? in
             0) _tu_ok=$((_tu_ok + 1)); echo "[+] try_umount $path" ;;
-            2) echo "[=] try_umount $path (本次开机已添加，跳过)" ;;
+            2) _tu_kept=$((_tu_kept + 1)) ;;
             *) _tu_bad=$((_tu_bad + 1)); echo "[=] try_umount $path (失败)" ;;
         esac
         done < "$CONFIG/try_umount.txt"
+        [ "$_tu_kept" -gt 0 ] && echo "[=] try_umount: 已有 $_tu_kept 条跳过"
         _rule_fails=$((_rule_fails + _tu_bad))
         if [ "$_tu_ok" = "0" ] && [ "$_tu_bad" -gt 0 ]; then
             echo "[!] add_try_umount 实测不可用，标记为不支持"
@@ -1130,7 +1157,7 @@ if [ "$hide_vendor_sepolicy" = "1" ] || [ "$vold_isolation" = "1" ]; then
                 _n=$((_n + 1))
                 add_sus_path_safe "$_p"
             done
-            [ "$_n" = "0" ] && echo "[i] 未发现 sepolicy 文件，跳过"
+            [ "$_n" = "0" ] && _ap_note_skip sepolicy
         fi
         if [ "$vold_isolation" = "1" ]; then
             _n=0
@@ -1139,7 +1166,7 @@ if [ "$hide_vendor_sepolicy" = "1" ] || [ "$vold_isolation" = "1" ]; then
                 _n=$((_n + 1))
                 add_sus_path_safe "$_p"
             done
-            [ "$_n" = "0" ] && echo "[i] 未发现 Android/data 目录，跳过"
+            [ "$_n" = "0" ] && _ap_note_skip vold
         fi
     else
         echo "[i] 未解锁 BL（BL=$(bootloader_state)）：sepolicy / VOLD 隔离在临时 root 下无效，跳过"
@@ -1156,18 +1183,18 @@ if [ "$hide_gapps" = "1" ]; then
         _n=$((_n + 1))
         add_sus_path_safe "$_p"
     done
-    [ "$_n" = "0" ] && echo "[i] 未发现 GAPPS 数据目录，跳过（未装 GMS 或系统属正常）"
+    [ "$_n" = "0" ] && _ap_note_skip gapps
 fi
 
 if [ "$hide_dex2oat" = "1" ]; then
     if hide_mounts_supported || cap_ok sus_mount; then
-        _dex_n=0; _dex_ok=0; _dex_bad=0
+        _dex_n=0; _dex_ok=0; _dex_bad=0; _dex_kept=0
         for _dex_m in $(grep -E " (/(system|apex|product)/[^ ]*/oat|/data/dalvik-cache)" /proc/mounts 2>/dev/null | cut -d" " -f2 | sort -u); do
             [ -d "$_dex_m" ] || continue
             _dex_n=$((_dex_n + 1))
             # 优先前缀表；旧内核回退 add_sus_mount
             if hide_mounts_has "$_dex_m"; then
-                echo "[=] hide_mounts $_dex_m (已在表中，跳过)"
+                _dex_kept=$((_dex_kept + 1))
             elif hide_mounts_add "$_dex_m"; then
                 _dex_ok=$((_dex_ok + 1))
                 record_own_hide_mount "$_dex_m"
@@ -1176,13 +1203,14 @@ if [ "$hide_dex2oat" = "1" ]; then
                 sus_mount_add_once "$_dex_m"
                 case $? in
                     0) _dex_ok=$((_dex_ok + 1)); echo "[+] sus_mount $_dex_m (dex2oat)" ;;
-                    2) echo "[=] sus_mount $_dex_m (本次开机已添加，跳过)" ;;
+                    2) _dex_kept=$((_dex_kept + 1)) ;;
                     *) _dex_bad=$((_dex_bad + 1)); echo "[=] sus_mount $_dex_m (失败)" ;;
                 esac
             fi
         done
+        [ "$_dex_kept" -gt 0 ] && echo "[=] dex2oat: 已有 $_dex_kept 条跳过"
         _rule_fails=$((_rule_fails + _dex_bad))
-        [ "$_dex_n" = "0" ] && echo "[i] 未发现 dex2oat 挂载，跳过"
+        [ "$_dex_n" = "0" ] && _ap_note_skip dex2oat
         # 前缀表上限 64（r18.5+）；超过就只能靠 sus_path 覆盖，写日志提醒
         [ "$_dex_ok" -gt 60 ] && echo "[!] dex2oat 前缀数 $_dex_ok 接近/超过 hide_mounts 上限 64，部分可能未生效"
         # 全部失败说明命令实际不可用（特性位谎报），降级后不再尝试
@@ -1217,7 +1245,7 @@ if [ "$hide_scene" = "1" ]; then
         [ "$_sc_tries" -lt "$_sc_max" ] && sleep 5
     done
     if [ "$_sc_n" = "0" ]; then
-        echo "[i] 未发现 scene 痕迹，跳过（可稍后在 WebUI 点「重扫 Scene」）"
+        _ap_note_skip scene
     fi
 fi
 
@@ -1230,7 +1258,7 @@ if [ "$auto_try_umount" = "1" ]; then
         echo "[i] 本内核未实现 try_umount 命令，跳过自动 try_umount"
     else
         [ "$skip_legit_mounts" = "0" ] && echo "[i] 已强制过滤真实分区（该保护不可关闭）"
-        _n=0; _ok=0; _bad=0
+        _n=0; _ok=0; _bad=0; _atu_kept=0
         _list="$STATE/try_umount_auto.txt"
         : > "$_list" 2>/dev/null
         while read -r _id _parent _dev _root _mp _rest; do
@@ -1249,7 +1277,7 @@ if [ "$auto_try_umount" = "1" ]; then
             try_umount_add_once "$_mp"
             _tu_rc=$?
             if [ "$_tu_rc" = "2" ]; then
-                echo "[=] try_umount $_mp (本次开机已添加，跳过)"
+                _atu_kept=$((_atu_kept + 1))
             elif [ "$_tu_rc" = "0" ]; then
                 _ok=$((_ok + 1))
                 printf '%s\n' "$_mp" >> "$_list" 2>/dev/null
@@ -1259,6 +1287,7 @@ if [ "$auto_try_umount" = "1" ]; then
                 echo "[=] try_umount $_mp (auto, 失败)"
             fi
         done < /proc/1/mountinfo
+        [ "$_atu_kept" -gt 0 ] && echo "[=] auto_try_umount: 已有 $_atu_kept 条跳过"
         # 全部失败说明命令实际不可用，标记为不支持，避免下次重复刷失败日志
         if [ "${_ok:-0}" -eq 0 ] && [ "${_bad:-0}" -gt 0 ]; then
             echo "[!] try_umount 实际不可用（全部失败），标记为不支持"
@@ -1267,7 +1296,7 @@ if [ "$auto_try_umount" = "1" ]; then
         if [ ! -r /proc/1/mountinfo ]; then
             echo "[!] 读不到 /proc/1/mountinfo，无法判断模块挂载"
         elif [ "$_n" = "0" ]; then
-            echo "[i] 未发现模块挂载，跳过自动 try_umount"
+            _ap_note_skip auto_try_umount
         fi
     fi
 fi
@@ -1291,6 +1320,7 @@ fi
 
 RULES=$(grep '^path=' /proc/susfs_path 2>/dev/null | grep -v '\[ours:' | sed 's/^path=//' | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
 RULES=${RULES:-0}
+[ -n "$_ap_skips" ] && echo "[i] 无命中跳过: $_ap_skips"
 echo "[i] 当前用户 sus_path 唯一规则数: $RULES"
 printf '%s\n' "${_rule_fails:-0}" > "$STATE/apply_fails" 2>/dev/null
 
@@ -1306,6 +1336,7 @@ fi
 if [ "${_rule_fails:-0}" -gt 0 ] 2>/dev/null; then
     echo "[!] 本次有 $_rule_fails 条规则下发失败，详见 apply.log"
     set_description "⚠️ 运行中 | $RULES 条规则 | $KMI | $_rule_fails 条失败${_rule_missing:+（另有 $_rule_missing 条路径不存在）}（见 apply.log）"
+    echo "[i] 汇总: 规则=$RULES 新增=${_sp_added:-0} 已有=${_sp_kept:-0} 缺失=${_rule_missing:-0} 失败=${_rule_fails:-0} 不支持=${_feat_unsup:-0} 耗时=$(_ap_elapsed)"
     echo "=== apply done with warnings ==="
     _set_apply_result partial
     # 5 = 已执行但部分规则失败：调用方可视为"本 boot 已完成"，不能当全部成功
@@ -1335,5 +1366,6 @@ if [ -n "$_ap_digest" ]; then
     [ -n "$_ap_boot_now" ] && printf '%s\n' "$_ap_boot_now" > "$STATE/.apply_boot" 2>/dev/null
 fi
 _set_apply_result success
+echo "[i] 汇总: 规则=$RULES 新增=${_sp_added:-0} 已有=${_sp_kept:-0} 缺失=${_rule_missing:-0} 失败=${_rule_fails:-0} 不支持=${_feat_unsup:-0} 耗时=$(_ap_elapsed)"
 echo "=== apply ok ==="
 exit 0

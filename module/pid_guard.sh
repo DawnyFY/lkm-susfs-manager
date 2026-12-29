@@ -21,7 +21,17 @@ KSUD=${PG_KSUD:-/data/adb/ksu/bin/ksud}
 
 mkdir -p "$STATE" 2>/dev/null
 
-log() { echo "$1" >> "$LOG"; }
+log() {
+    if [ -f "$LOG" ]; then
+        _pg_lsz=$(wc -c < "$LOG" 2>/dev/null | tr -d ' ')
+        case "$_pg_lsz" in ''|*[!0-9]*) _pg_lsz=0 ;; esac
+        if [ "$_pg_lsz" -gt 65536 ]; then
+            _pg_ltmp="$LOG.tmp.$$"
+            tr -d '\0' < "$LOG" 2>/dev/null | tail -n 250 > "$_pg_ltmp" 2>/dev/null && mv -f "$_pg_ltmp" "$LOG" 2>/dev/null || rm -f "$_pg_ltmp" 2>/dev/null
+        fi
+    fi
+    printf '[%s] %s\n' "$(now_stamp)" "$1" >> "$LOG" 2>/dev/null
+}
 # 本脚本不 source common.sh（保持独立可测），时间戳逻辑与 common.sh 的 now_stamp 一致：
 # 开机早期 RTC 未同步时 date 会给出 1970-xx-xx，日志里改用开机时长
 now_stamp() {
@@ -330,7 +340,7 @@ case "$KMI_FULL" in
     android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12|android17-6.18) ;;
     *)
         if [ -n "$KMI_FULL" ]; then
-            echo "pid_guard: unsupported KMI $KMI_FULL" >> "$LOG"
+            log "pid_guard: unsupported KMI $KMI_FULL"
             write_status no_ko "$KMI_FULL" "" 0
             exit 0
         fi
@@ -358,7 +368,7 @@ esac
 KO=""
 [ -n "$KMI_FULL" ] && KO="$MODDIR/lib/pid_guard/$KMI_FULL/generic_pid_guard.ko"
 if [ -z "$KO" ] || [ ! -f "$KO" ]; then
-    echo "pid_guard: no ko for KMI ${KMI_FULL:-unknown} (${SHORT:-unknown})" >> "$LOG"
+    log "pid_guard: no ko for KMI ${KMI_FULL:-unknown} (${SHORT:-unknown})"
     write_status no_ko "$KMI_FULL" "$SHORT" 0
     exit 0
 fi

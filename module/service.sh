@@ -39,7 +39,7 @@ if ! boot_gate_ok; then
 fi
 
 # 应用规则前校验：文件被改过就不下发规则
-_cf_gate || { echo "=== service: 文件被修改，跳过应用 ===" >> "$MODDIR/apply.log" 2>/dev/null; exit 0; }
+_cf_gate || { echo "=== [$(now_stamp)] service: 文件被修改，跳过应用 ===" >> "$MODDIR/apply.log" 2>/dev/null; exit 0; }
 
 case "$(root_family)" in
     KernelSU|APatch) exit 0 ;;

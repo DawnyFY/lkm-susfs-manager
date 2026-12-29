@@ -119,6 +119,48 @@ now_stamp() {
     esac
 }
 
+# 日志辅助函数：防掉电/panic 留下的 <NUL> 字节、PID 隔离临时文件防并发踩踏、按需裁剪
+log_boot_tag() {
+    _lbt=$(cut -c1-8 /proc/sys/kernel/random/boot_id 2>/dev/null)
+    [ -n "$_lbt" ] && printf '%s' "$_lbt" || printf 'unknown'
+}
+
+log_read_clean() {
+    _lrc_f=$1
+    _lrc_n=${2:-}
+    [ -f "$_lrc_f" ] || return 0
+    case "$_lrc_n" in
+        ''|*[!0-9]*) tr -d '\0' < "$_lrc_f" 2>/dev/null ;;
+        *) tr -d '\0' < "$_lrc_f" 2>/dev/null | tail -n "$_lrc_n" ;;
+    esac
+}
+
+log_trim_file() {
+    _lt_f=$1
+    _lt_max=${2:-65536}
+    _lt_keep=${3:-250}
+    [ -f "$_lt_f" ] || return 0
+    _lt_sz=$(wc -c < "$_lt_f" 2>/dev/null | tr -d ' ')
+    case "$_lt_sz" in ''|*[!0-9]*) return 0 ;; esac
+    _lt_clean=$(tr -d '\0' < "$_lt_f" 2>/dev/null | wc -c | tr -d ' ')
+    case "$_lt_clean" in ''|*[!0-9]*) _lt_clean=$_lt_sz ;; esac
+    if [ "$_lt_sz" -gt "$_lt_max" ] || [ "$_lt_clean" -lt "$_lt_sz" ]; then
+        _lt_tmp="$_lt_f.tmp.$$"
+        if tr -d '\0' < "$_lt_f" 2>/dev/null | tail -n "$_lt_keep" > "$_lt_tmp" 2>/dev/null; then
+            mv -f "$_lt_tmp" "$_lt_f" 2>/dev/null || rm -f "$_lt_tmp" 2>/dev/null
+        else
+            rm -f "$_lt_tmp" 2>/dev/null
+        fi
+    fi
+    return 0
+}
+
+stats_log() {
+    mkdir -p "$STATE" 2>/dev/null
+    log_trim_file "$STATE/stats.log" 32768 150
+    printf '[%s] %s\n' "$(now_stamp)" "$*" >> "$STATE/stats.log" 2>/dev/null
+}
+
 select_susfs_bin_fast() {
     _fb_active=$(find_susfs_bin)
     _fb_backup=$(find_susfs_backup)
@@ -1182,7 +1224,7 @@ report_failure() {
     [ "$_rf_vc" -ge 19 ] || return 0
     _rf_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
     _rf_sig="${_rf_boot:-boot}|${_rf_kind}|${_rf_vc}"
-    _rf_log=$( { tail -n 120 "$MODDIR/load.log" 2>/dev/null; tail -n 160 "$MODDIR/apply.log" 2>/dev/null; } | head -c 48000 )
+    _rf_log=$( { log_read_clean "$MODDIR/load.log" 120; log_read_clean "$MODDIR/apply.log" 160; } | head -c 48000 )
     [ -n "$_rf_log" ] || return 0
 
     # 先在手机本地留一份，服务端 7 天清理后仍可查。
@@ -1203,7 +1245,7 @@ report_failure() {
             printf '%s\n' "$_rf_log"
         } > "$_rf_file" 2>/dev/null && chmod 600 "$_rf_file" 2>/dev/null && {
             printf '%s\n' "$_rf_sig" >> "$_rf_local_marker" 2>/dev/null
-            echo "failure snapshot: $_rf_file" >> "$STATE/stats.log" 2>/dev/null
+            stats_log "failure snapshot: $_rf_file"
             # 仅保留最近 10 份本地失败快照，避免 state/failures 无限增长
             ls -1 "$_rf_dir"/susfs_allinone-failure-*.txt 2>/dev/null | sort \
                 | awk '{a[NR]=$0} END{for(i=1;i<=NR-10;i++) print a[i]}' \
@@ -1239,9 +1281,9 @@ report_failure() {
     done
     if [ "$_rf_ok" = "1" ]; then
         printf '%s\n' "$_rf_sig" >> "$_rf_marker" 2>/dev/null
-        echo "failure report: uploaded kind=$_rf_kind try=$_rf_try" >> "$STATE/stats.log" 2>/dev/null
+        stats_log "failure report: uploaded kind=$_rf_kind try=$_rf_try"
     else
-        echo "failure report: upload failed kind=$_rf_kind tries=$_rf_try" >> "$STATE/stats.log" 2>/dev/null
+        stats_log "failure report: upload failed kind=$_rf_kind tries=$_rf_try"
     fi
 }
 
@@ -1268,10 +1310,10 @@ report_install() {
         [ "$_st_saved_vc" = "$_st_vc" ] && [ -n "$_st_saved_tk" ] && [ "$_st_stale" = "0" ] && return 0
     fi
     _st_id=$(install_id 2>/dev/null)
-    case "$_st_id" in *[!0-9a-f]*) echo "stats: install_id unavailable" >> "$STATE/stats.log" 2>/dev/null; return 1 ;; esac
+    case "$_st_id" in *[!0-9a-f]*) stats_log "stats: install_id unavailable"; return 1 ;; esac
     _st_curl="${STATS_CURL:-/system/bin/curl}"
     [ -x "$_st_curl" ] || _st_curl=$(command -v curl 2>/dev/null)
-    [ -x "$_st_curl" ] || { echo "stats: curl unavailable" >> "$STATE/stats.log" 2>/dev/null; return 1; }
+    [ -x "$_st_curl" ] || { stats_log "stats: curl unavailable"; return 1; }
     _st_url="${STATS_URL:-https://susfs.stdawns.top/api/v1/install}"
     _st_krel=$(real_kernel_release 2>/dev/null)
     [ -n "$_st_krel" ] || _st_krel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
@@ -1290,15 +1332,15 @@ report_install() {
         [ "$_st_try" = "1" ] && sleep 2
     done
     if [ -z "$_st_resp" ]; then
-        echo "stats: request failed tries=$_st_try" >> "$STATE/stats.log" 2>/dev/null
+        stats_log "stats: request failed tries=$_st_try"
         return 1
     fi
     _st_token=$(printf '%s' "$_st_resp" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
     _st_exp=$(printf '%s' "$_st_resp" | sed -n 's/.*"expires_at"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-    case "$_st_token" in *[!A-Za-z0-9._-]*|'') echo "stats: invalid token" >> "$STATE/stats.log" 2>/dev/null; return 1 ;; esac
+    case "$_st_token" in *[!A-Za-z0-9._-]*|'') stats_log "stats: invalid token"; return 1 ;; esac
     # 开关可能在请求在途时被关掉：此时不能再把 token 落盘，否则失败上报会继续
     if ! anonymous_stats_enabled; then
-        echo "stats: switch turned off during request, token discarded" >> "$STATE/stats.log" 2>/dev/null
+        stats_log "stats: switch turned off during request, token discarded"
         rm -f "$_st_f" 2>/dev/null
         return 0
     fi
@@ -1312,7 +1354,7 @@ report_install() {
         printf 'saved_epoch=%s\n' "$(date +%s 2>/dev/null)"
     } > "$_st_f" ) 2>/dev/null || return 1
     chmod 600 "$_st_f" 2>/dev/null
-    echo "stats: reported version_code=$_st_vc" >> "$STATE/stats.log" 2>/dev/null
+    stats_log "stats: reported version_code=$_st_vc"
     return 0
 }
 
@@ -1325,7 +1367,7 @@ clear_stale_state_on_upgrade() {
     _csu_last=$(cat "$_csu_file" 2>/dev/null)
     if [ "$_csu_cur" != "$_csu_last" ]; then
         rm -f "$STATE/autoload_paused" "$STATE/fail_count" "$STATE/loading" "$(boot_guard_path)" 2>/dev/null
-        echo "=== 版本 $_csu_last -> $_csu_cur：清理旧暂停/失败状态 ===" >> "$MODDIR/load.log" 2>/dev/null
+        echo "=== [$(now_stamp)] 版本 ${_csu_last:-首次安装} -> $_csu_cur：清理旧暂停/失败状态 ===" >> "$MODDIR/load.log" 2>/dev/null
         mkdir -p "$STATE" 2>/dev/null
         printf '%s\n' "$_csu_cur" > "$_csu_file" 2>/dev/null
     fi
