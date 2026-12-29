@@ -1,13 +1,19 @@
-# LKM SUSFS Manager
-
 <p align="center">
-  <b>KernelSU family · Magisk · APatch (experimental)</b><br>
-  <b>SUSFS LKM auto-match / load / rule manager</b><br>
-  <sub><a href="README.md">中文</a> · English</sub>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+    <img alt="LKM SUSFS Manager" src="docs/assets/banner-dark.svg" width="760">
+  </picture>
 </p>
 
 <p align="center">
-  <img alt="License" src="https://img.shields.io/badge/license-GPL--2.0-blue.svg">
+  <a href="README.md">中文</a> · English<br>
+  <b>Multi-manager SUSFS LKM auto-matching, loading, hiding rules &amp; WebUI manager</b>
+</p>
+
+<p align="center">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg">
+  <img alt="LKM" src="https://img.shields.io/badge/LKM-GPL--2.0-teal.svg">
   <img alt="Component" src="https://img.shields.io/badge/component-AGPL--3.0-orange.svg">
   <img alt="Arch" src="https://img.shields.io/badge/arch-arm64-lightgrey.svg">
   <img alt="KMI" src="https://img.shields.io/badge/KMI-8%20targets-green.svg">
@@ -19,9 +25,9 @@
 
 A **multi-manager** SUSFS LKM manager: auto-detect KMI → load the SUSFS LKM → apply rules → write status back to the module description. Includes a MIUIX-style WebUI (Chinese/English).
 
-Since 1.2.7 it also ships a **self-developed kernel module**, Probe PID Guard (`generic_pid_guard`, GPL-2.0, source at `source/generic_pid_guard/`), which spoofs `getppid` for matching UID/comm targets.
+Since 1.2.7 it also ships a **self-developed kernel module**, Probe PID Guard (`generic_pid_guard`, GPL-2.0, source at `source/generic_pid_guard/`), using a `sys_call_table` FP Hook (auto-falling back to `kretprobe` when incompatible) with all 8 exact KMIs bundled to spoof `getppid` for matching UID/comm targets.
 
-**Since 1.3.3** it additionally ships a **forked SUSFS LKM maintained by this project** (all 8 KMIs, source under `source/upstream-lkm/`) with kernel-side **bootloader-view hiding** (`kernel_bl_hide`) and **property-area rewriting** (`spoof_prop`). The upstream official LKM stays the default; enable "prefer fork LKM" in the config page to switch.
+**Since 1.3.3** it additionally ships a **forked SUSFS LKM maintained by this project** (based on upstream `v2.4.0-r9`, all 8 KMIs, source under `source/upstream-lkm/`) with kernel-side **bootloader-view hiding** (`kernel_bl_hide`), **property-area rewriting** (`spoof_prop`), **kernel version view syncing** (`proc_view`, synced automatically with `spoof_uname`), and **LSPosed v2.x held-FD compatibility bypass** (`held_fd_bypass`). The upstream official LKM stays the default; enable "prefer fork LKM" in the config page to switch.
 
 It is no longer limited to the KernelSU family:
 
@@ -60,9 +66,12 @@ Upgrade by flashing the new zip over the old one; `config/` and `state/` are pre
 - **Boot guard / pstore crash pause / half-load protection**: avoids bootloops after a bad LKM.
 - **Rules and hiding**: `sus_path`, `sus_mount`, `try_umount`, `hide_modules`, AVC spoofing, optional extra hiding.
 - **WebUI**: status / config / PID hiding / logs / about; APatch environments get an extra APatch card.
-- **Two themes** (1.2.8+): cool blue with rounded cards (default) and warm gray minimal; switch on the About page, remembered locally.
-- **Probe PID Guard (Beta, optional)**: self-developed `generic_pid_guard` LKM using `kretprobe __arm64_sys_getppid` to spoof `getppid` for matching UID ranges / comm prefixes; six KMIs bundled (5.10/5.15/6.1/6.6/6.12/6.18); disabled by default since 1.2.8; enable it on the PID hiding page; after loading it registers itself in `/proc/susfs_hide_modules` alongside `kernelsu`.
-- **First-class "PID hiding" page**: six status cards (enabled / kernel module / visible in kernel / hide list / last result / matched processes) plus independent save; parameter changes reload the module, disabling unloads it.
+- **Three themes** (1.2.8+ / 1.3.5+): cool blue with rounded cards (default), warm gray minimal, and New Year red-gold (1.3.5+, with festive header badge); switch on the About page, remembered locally.
+- **App hiding & full-screen picker** (1.3.4+): `hidden_apps`, `priority_uid_filter`, and a three-stage progressive `AppPicker` (search, selected pinned to top, batched WebP icon loading).
+- **Faster saving & log viewer overhaul** (1.3.4+ / 1.3.5+): single-round-trip `save_apply` with no-change fast path; log tab with `load`/`apply`/`crash`/`stats` tabs, warning/error filters, keyword search, and NUL-free export.
+- **Probe PID Guard (Beta, optional)**: self-developed `generic_pid_guard` LKM using a `sys_call_table` FP Hook (O(1) fast reject, auto-fallback to `kretprobe`, selectable `auto`/`fp`/`kretprobe`) to spoof `getppid` for matching UID ranges / comm prefixes; all **8 exact KMIs** bundled with a cross-boot crash guard; disabled by default since 1.2.8; enable it on the PID hiding page; after loading it registers itself in `/proc/susfs_hide_modules` alongside `kernelsu`.
+- **First-class "PID hiding" page**: status cards (enabled / kernel module / visible in kernel / hide list / last result / hook backend / matched processes) plus hook mode selector and independent save; parameter changes reload the module, disabling unloads it.
+- **Fork LKM (1.3.3+, optional)**: based on upstream `v2.4.0-r9`, all 8 KMIs bundled; includes `kernel_bl_hide`, `spoof_prop`, `proc_view` (auto-syncing `/proc/version`, `/proc/sys/kernel/osrelease`, and `/proc/sys/kernel/version` with `spoof_uname`), and `held_fd_bypass` for LSPosed v2.x compatibility (only allows regular files where the caller already holds an open FD and the target is not explicitly hidden, keeping `/data/adb` path probes returning `-ENOENT`).
 
 ## APatch (experimental)
 
@@ -84,9 +93,10 @@ The module carries two kernel-side components with different origins:
 |---|---|---|---|
 | `lib/susfs_guard_lkm-*.ko`, `bin/susfs_insmod` | upstream inforcqb/susfs4ksu-lkm | GPL-2.0 | unmodified; sha256 matches the upstream release |
 | `lib/pid_guard/<kmi>/generic_pid_guard.ko` | **developed in this project** | GPL-2.0 | source ships in the repository: `source/generic_pid_guard/` |
+| `lib/fork/susfs_guard_lkm-*.ko` | **project-maintained fork** (upstream `v2.4.0-r9` + project patches) | GPL-2.0 | source & patches: `source/upstream-lkm/`; disabled by default (`use_fork_lkm=0`) |
 
-Probe PID Guard is written and built here: `kretprobe __arm64_sys_getppid`, rewriting the return value for matched
-targets; parameters are passed at insmod time (`target_uids` / `target_comms` / `exclude_comms`) and the sysfs
+Probe PID Guard is written and built here: by default it uses a `sys_call_table` FP Hook (O(1) fast reject, auto-falling back to `kretprobe __arm64_sys_getppid` when incompatible) to rewrite the return value for matched targets. All **8 exact KMIs** are bundled with a cross-boot crash guard (`pid_guard.loading` / `pid_guard.paused`).
+Parameters are passed at insmod time (`target_uids` / `target_comms` / `exclude_comms` / `backend_mode=auto|fp|kretprobe`) and the sysfs
 parameters are `0440` (root only). It is optional and **disabled by default since 1.2.8**; on upgrade, a config that
 is still the 1.2.7 factory default is migrated to disabled, while modified configs are left untouched.
 
@@ -101,13 +111,13 @@ Full safety and disclaimer: [SAFETY.md](docs/SAFETY.md) (Chinese).
 
 ## Verification and limitations
 
-- KSU family on-device (1.3.3, Xiaomi 15 Ultra / 6.6.77): fork LKM loads with `resolved 126/126`, 36 parameters,
-  `integrity=ok`, `apply rc=0`, 16 rules active.
-- Offline: **73 passed / 0 failed / 3 skipped** (skips need node or a specific environment), WebUI **19 files / 171 tests**, gates **7/7**.
-- QEMU GKI: LKM load/hide/restore; module-level APatch path 14/14.
-- Offline: 35/35 tests pass.
-- Not verified: Magisk real-device cold boot, APatch real-device full chain, the other 7 KMI targets.
-- Known gap: `sus_path` rules on deleted/recreated inodes stop hiding; the reattach prototype is not merged.
+- KSU family cold boot on-device (1.3.5, Xiaomi 15 Ultra / `android15-6.6`): fork LKM (`v2.4.0-r9` base) loads with `resolved 147/147`,
+  `integrity=ok`, `apply rc=0`, 23 rules active, `pid_guard` FP Hook loaded and hidden, `kernel_bl_hide` and `prop_spoof` enabled.
+- QEMU GKI: 16/16 guest assertions across all 8 KMIs (`docs/qemu-matrix-134/`); PID Guard 6.1/6.6/6.12/6.18 pass under PAC+BTI (`tools/qemu/pid_guard/`); module-level APatch path 14/14.
+- Offline & CI: Shell tests **87/87 PASS**, Python tests **20/20 OK**, C host tests **2/2 PASS**, WebUI Vitest **21 files / 186 tests PASS**, release gates **10/10 OK**.
+- Not verified: Magisk real-device cold boot, APatch real-device full chain, the other 7 KMI targets on real hardware.
+- PID Guard: only 6.6.77 verified on real hardware (load / hide / live reload / unload); the other 7 KMIs are not device-tested yet (6.1/6.6/6.12/6.18 verified in QEMU with PAC+BTI).
+- `sus_path` directory recreation: since 1.2.7 regular rules are also compared by inode, so the next apply drops the stale rule and re-adds the new inode; instant recovery would still need a kernel event hook (prototype not merged).
 - Default hiding of `/data/adb`: NeoZygisk users must remove that line; the module/SUSFS cannot exclude a subdirectory from a hidden parent (externally reported zygote loop risk).
 
 See [VERIFICATION.md](docs/VERIFICATION.md) (Chinese).
@@ -138,12 +148,18 @@ Detailed documentation is currently in Chinese. The English README covers the qu
 
 Please include `load.log`, `apply.log` and `ctl.sh status`. For APatch, also include the KernelPatch version and `allow_lkm` state.
 
-## License
+## License (layered since 1.3.1)
 
-- Scripts/installer/WebUI: **GPL-2.0** (`LICENSE`)
-- Third-party binaries: `lib/susfs_guard_lkm-*.ko`, `bin/susfs_insmod` (GPL-2.0), `bin/ksu_susfs_good` (AGPL-3.0)
-- Self-developed kernel module: `lib/pid_guard/<kmi>/generic_pid_guard.ko` (GPL-2.0), source `source/generic_pid_guard/`
-- Copyright and licenses remain with the original authors; see [UPSTREAM.md](docs/UPSTREAM.md), `NOTICE` and `provenance.json`
+This release uses a **layered license** model; each component stays under its own license as an aggregate distribution:
+
+| Component | License | Text |
+|---|---|---|
+| Project-owned code: scripts / installer / WebUI / tools | **GPL-3.0-only** | `LICENSE` |
+| Self-developed kernel module `generic_pid_guard.ko` | GPL-2.0-only (kernel compatibility) | `LICENSE-GPL-2.0` |
+| Upstream / fork kernel modules `susfs_guard_lkm-*.ko`, `bin/susfs_insmod` | GPL-2.0 (inforcqb / simonpunk) | `LICENSE-GPL-2.0` |
+| Upstream userspace binary `bin/ksu_susfs_good` | AGPL-3.0 (sidex15) | `LICENSE-AGPL-3.0` |
+
+Kernel modules are derivative works of the Linux kernel (`GPL-2.0-only`), which is incompatible with GPLv3, so `.ko` artifacts are never relicensed under GPLv3. Copyright and licenses remain with the original authors; see [UPSTREAM.md](docs/UPSTREAM.md), `NOTICE`, and `provenance.json`.
 
 ---
 

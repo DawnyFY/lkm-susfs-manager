@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="190" viewBox="0 0 860 190" fill="none">
+  <defs>
+    <clipPath id="tile-clip-light">
+      <rect x="36" y="32" width="126" height="126" rx="26"/>
+    </clipPath>
+    <radialGradient id="tile-glow-light" gradientUnits="userSpaceOnUse" cx="62" cy="54" r="112">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#0284c7" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#f8fafc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent-grad-light" gradientUnits="userSpaceOnUse" x1="56" y1="54" x2="142" y2="136">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="52%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="plate-fill-light" gradientUnits="userSpaceOnUse" x1="78" y1="73" x2="120" y2="94">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="paw-grad-light" gradientUnits="userSpaceOnUse" x1="-26" y1="-22" x2="26" y2="24">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="55%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="text-accent-light" gradientUnits="userSpaceOnUse" x1="440" y1="70" x2="640" y2="115">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="line-fade-light" gradientUnits="userSpaceOnUse" x1="194" y1="154" x2="694" y2="154">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.82"/>
+      <stop offset="42%" stop-color="#0d9488" stop-opacity="0.50"/>
+      <stop offset="78%" stop-color="#0284c7" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Left emblem tile -->
+  <rect x="36" y="32" width="126" height="126" rx="26" fill="#f8fafc" fill-opacity="0.94"/>
+  <rect x="36" y="32" width="126" height="126" rx="26" fill="url(#tile-glow-light)" clip-path="url(#tile-clip-light)"/>
+  <rect x="36" y="32" width="126" height="126" rx="26" stroke="#cbd5e1" stroke-width="1.2"/>
+
+  <!-- Precision corner registration ticks -->
+  <g stroke="#94a3b8" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 55 V48 H59"/>
+    <path d="M139 48 H146 V55"/>
+    <path d="M52 135 V142 H59"/>
+    <path d="M139 142 H146 V135"/>
+  </g>
+
+  <!-- Modular Stealth Hex-Prism mark (centered at 99, 95) -->
+  <g>
+    <!-- Open hexagonal clamp brackets -->
+    <path d="M65.2 84.5 V75.5 L99 56 L132.8 75.5 V84.5" stroke="url(#accent-grad-light)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M65.2 105.5 V114.5 L99 134 L132.8 114.5 V105.5" stroke="url(#accent-grad-light)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Side module lock nodes inside clamp gaps -->
+    <circle cx="65.2" cy="95" r="2.3" fill="#059669" fill-opacity="0.9"/>
+    <circle cx="132.8" cy="95" r="2.3" fill="#0284c7" fill-opacity="0.9"/>
+
+    <!-- Stacked stealth layer plates -->
+    <path d="M82 105.5 L99 114.5 L116 105.5" stroke="#0284c7" stroke-opacity="0.38" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M78 96 L99 106.5 L120 96" stroke="url(#accent-grad-light)" stroke-opacity="0.72" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M78 83.5 L99 73 L120 83.5 L99 94 Z" fill="url(#plate-fill-light)" stroke="url(#accent-grad-light)" stroke-width="2.3" stroke-linejoin="round"/>
+
+    <!-- Centered emerald diamond core node -->
+    <path d="M99 79 L103.5 83.5 L99 88 L94.5 83.5 Z" fill="#059669"/>
+  </g>
+
+  <!-- Eyebrow pill -->
+  <rect x="192" y="42" width="228" height="24" rx="12" fill="#10b981" fill-opacity="0.10" stroke="#059669" stroke-opacity="0.30" stroke-width="1"/>
+  <circle cx="206" cy="54" r="3.1" fill="#059669"/>
+  <text x="216" y="57.6" font-family="'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="1.2" fill="#047857">KERNELSU · MAGISK · APATCH</text>
+
+  <!-- Main title -->
+  <text x="192" y="108" font-family="'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1.0"><tspan fill="#0f172a">LKM SUSFS </tspan><tspan fill="url(#text-accent-light)" font-weight="700">Manager</tspan></text>
+
+  <!-- Subtitle -->
+  <text x="194" y="136" font-family="'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="500" letter-spacing="0.3" fill="#475569">Auto KMI Matching · Stealth Hooks · WebUI Control</text>
+
+  <!-- Bottom hairline accent -->
+  <rect x="194" y="153" width="500" height="2" rx="1" fill="url(#line-fade-light)"/>
+
+  <!-- Right-side stylized geometric pawprint -->
+  <g transform="translate(786, 97) rotate(-14)" fill="url(#paw-grad-light)" fill-opacity="0.12" stroke="url(#paw-grad-light)" stroke-width="1.6" stroke-opacity="0.62" stroke-linejoin="round">
+    <!-- Main pad -->
+    <path d="M0 -1 C8 -1 16 5 17 13 C18 19 13 23 7 21 C4 20 2 18.5 0 18.5 C-2 18.5 -4 20 -7 21 C-13 23 -18 19 -17 13 C-16 5 -8 -1 0 -1 Z"/>
+    <!-- 4 toe beans -->
+    <ellipse cx="-21" cy="-3" rx="5.2" ry="7.4" transform="rotate(-24 -21 -3)"/>
+    <ellipse cx="-8" cy="-14" rx="5.6" ry="8.2" transform="rotate(-8 -8 -14)"/>
+    <ellipse cx="8" cy="-14" rx="5.6" ry="8.2" transform="rotate(8 8 -14)"/>
+    <ellipse cx="21" cy="-3" rx="5.2" ry="7.4" transform="rotate(24 21 -3)"/>
+  </g>
+
+  <!-- Subtle sparkles & accent dot around pawprint -->
+  <path d="M748 58 L749.4 61.6 L753 63 L749.4 64.4 L748 68 L746.6 64.4 L743 63 L746.6 61.6 Z" fill="#059669" fill-opacity="0.52"/>
+  <path d="M826 122 L827.2 124.8 L830 126 L827.2 127.2 L826 130 L824.8 127.2 L822 126 L824.8 124.8 Z" fill="#0284c7" fill-opacity="0.48"/>
+  <circle cx="824" cy="68" r="2.2" fill="#0d9488" fill-opacity="0.42"/>
+</svg>

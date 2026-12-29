@@ -1,13 +1,19 @@
-# LKM SUSFS管理器
-
 <p align="center">
-  <a href="README.en.md">English</a> · 中文<br>
-  <b>KernelSU 系列 · Magisk · APatch（实验性）</b><br>
-  <b>SUSFS LKM 自动匹配 / 加载 / 规则管理</b>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+    <img alt="LKM SUSFS Manager" src="docs/assets/banner-dark.svg" width="760">
+  </picture>
 </p>
 
 <p align="center">
-  <img alt="License" src="https://img.shields.io/badge/license-GPL--2.0-blue.svg">
+  <a href="README.en.md">English</a> · 中文<br>
+  <b>多管理器 SUSFS LKM 自动匹配、加载、隐藏规则与 WebUI 管理器</b>
+</p>
+
+<p align="center">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg">
+  <img alt="LKM" src="https://img.shields.io/badge/LKM-GPL--2.0-teal.svg">
   <img alt="Component" src="https://img.shields.io/badge/component-AGPL--3.0-orange.svg">
   <img alt="Arch" src="https://img.shields.io/badge/arch-arm64-lightgrey.svg">
   <img alt="KMI" src="https://img.shields.io/badge/KMI-8%20targets-green.svg">
@@ -19,10 +25,10 @@
 
 一个**多管理器**的 SUSFS LKM 管理器：自动匹配 KMI → 加载 SUSFS LKM → 下发规则 → 状态写回模块描述，附带中文/英文 MIUIX WebUI。
 
-1.2.7 起除上游 SUSFS LKM 外，还自带一个**自研内核模块** Probe PID Guard（`generic_pid_guard`，GPL-2.0，源码在 `source/generic_pid_guard/`），按 UID/comm 伪装 `getppid`。
+1.2.7 起除上游 SUSFS LKM 外，还自带一个**自研内核模块** Probe PID Guard（`generic_pid_guard`，GPL-2.0，源码在 `source/generic_pid_guard/`），基于 `sys_call_table` FP Hook（不兼容时自动回退 `kretprobe`），打包全 8 套精确 KMI，按 UID/comm 伪装 `getppid`。
 
-**1.3.3 起**另外提供一套本项目维护的 **fork SUSFS LKM**（8 个 KMI 全带，源码在 `source/upstream-lkm/`），
-新增内核侧 **BL 视图隐藏**（`kernel_bl_hide`）与**属性区重写**（`spoof_prop`）。默认仍用上游官方 LKM，
+**1.3.3 起**另外提供一套本项目维护的 **fork SUSFS LKM**（基于上游 `v2.4.0-r9`，8 个 KMI 全带，源码在 `source/upstream-lkm/`），
+新增内核侧 **BL 视图隐藏**（`kernel_bl_hide`）、**属性区重写**（`spoof_prop`）、**内核版本视图同步**（`proc_view`，与 `spoof_uname` 自动同步）以及 **LSPosed v2.x held-FD 兼容放行**（`held_fd_bypass`）。默认仍用上游官方 LKM，
 在配置页勾选「优先使用 fork LKM」后才切换。
 
 不再只适用于 KernelSU 系：
@@ -60,14 +66,18 @@
 - **启动守卫 / pstore 崩溃暂停 / 半加载保护**：避免错误 LKM 导致反复 bootloop。
 - **规则与隐藏**：`sus_path`、`sus_mount`、`try_umount`、`hide_modules`、AVC 伪装、扩展隐藏项。
 - **WebUI**：状态 / 配置 / PID 隐藏 / 日志 / 关于；APatch 环境额外显示 APatch 卡片。
-- **两套主题**（1.2.8+）：冷蓝圆角（默认）/ 暖灰极简，在关于页切换，选择存本地。
+- **三套主题**（1.2.8+ / 1.3.5+）：冷蓝圆角（默认）/ 暖灰极简 / 元旦红金（1.3.5+，含节日顶栏徽章），在关于页切换，选择存本地。
+- **应用隐藏与全屏选择器**（1.3.4+）：`hidden_apps`、`priority_uid_filter` 与三阶段渐进加载 `AppPicker`（搜索、已选置顶、按批次 WebP 图标加载）。
+- **保存提速与日志页重构**（1.3.4+ / 1.3.5+）：单次 `save_apply` + 无变化快速路径；日志页支持 `load`/`apply`/`crash`/`stats` 分区切换、告警/错误筛选、关键词搜索与零 NUL 导出。
 - **前端技术栈**（1.2.8+）：Vite + Vue 3 + TypeScript 构建，Vitest 单测；产物打成 IIFE 经典脚本（不用 ESM），兼容 `ksu://` 加载方式；多语言改为 JSON 词典 + `template.json`，社区可直接提交翻译。
-- **Probe PID Guard（Beta，可选）**：自研 `generic_pid_guard` LKM，`kretprobe __arm64_sys_getppid`，按 UID 范围 / comm 前缀伪装 `getppid`；随包 6 套 KMI（5.10/5.15/6.1/6.6/6.12/6.18），默认关闭、需要时在「PID 隐藏」页开启；装载后自动写入 `/proc/susfs_hide_modules`，与 `kernelsu` 同级隐藏。
-- **「PID 隐藏」一级页**：六张状态卡（已启用 / 内核模块 / 内核可见 / 隐藏列表 / 最近结果 / 目标 comm）+ 独立保存；改参数即时 `rmmod`+`insmod`，关闭立即卸载。
-- **fork LKM（1.3.3+，可选）**：8 个 KMI 全带，符号清单随产物重算；与官方 LKM 二选一，切换后下次加载生效。
+- **Probe PID Guard（Beta，可选）**：自研 `generic_pid_guard` LKM，`sys_call_table` FP Hook（O(1) 快速拒绝、不兼容自动回退 `kretprobe`，支持 `auto`/`fp`/`kretprobe` 切换），按 UID 范围 / comm 前缀伪装 `getppid`；随包全 **8 套精确 KMI**，具备跨启动崩溃熔断守卫；默认关闭、需要时在「PID 隐藏」页开启；装载后自动写入 `/proc/susfs_hide_modules`，与 `kernelsu` 同级隐藏。
+- **「PID 隐藏」一级页**：状态卡（含已启用 / 内核模块 / 内核可见 / 隐藏列表 / 最近结果 / Hook 后端 / 目标 comm）+ Hook 模式选择 + 独立保存；改参数即时 `rmmod`+`insmod`，关闭立即卸载。
+- **fork LKM（1.3.3+，可选）**：基于上游 `v2.4.0-r9`，8 个 KMI 全带，符号清单随产物重算；与官方 LKM 二选一，切换后下次加载生效。
 - **BL 视图隐藏（`kernel_bl_hide`，实验性）**：改写 `/proc/cmdline`、`/proc/bootconfig` 与 `/proc/device-tree` 的落盘前视图，
   让 `flash.locked` / `verifiedbootstate` / `vbmeta.device_state` 呈现预期值；**仅影响这些文件视图，不是硬件证明**。
 - **属性区重写（`spoof_prop`，实验性）**：按页缓存重写 `ro.boot.*`、`partition.*.verified`，不推进 serial，与 BL 隐藏互补。
+- **`proc_view` 内核视图同步（1.3.4+ / 1.3.5+，fork LKM）**：同步 `/proc/version`、`/proc/sys/kernel/osrelease`、`/proc/sys/kernel/version` 与 `spoof_uname`，消除版本不一致检测。
+- **LSPosed v2.x 兼容放行（1.3.5+，fork LKM）**：`held_fd_bypass` 仅放行调用进程已持有打开 FD 且未被显式隐藏的普通文件，保持 `/data/adb` 路径探测仍为 `-ENOENT`。
 
 ## APatch（实验性）
 
@@ -85,8 +95,8 @@ APatch/KernelPatch 下默认**不自动加载** SUSFS LKM；需要外挂时，�
 | `lib/pid_guard/<kmi>/generic_pid_guard.ko` | **本项目自研** | GPL-2.0 | 源码随仓库分发：`source/generic_pid_guard/` |
 | `lib/fork/susfs_guard_lkm-*.ko` | **本项目维护的 fork**（基于上游 v2.4.0-r9 + 本项目补丁） | GPL-2.0 | 源码与补丁：`source/upstream-lkm/`；默认不启用（`use_fork_lkm=0`） |
 
-Probe PID Guard 是本项目自行编写并编译的：`kretprobe __arm64_sys_getppid`，命中目标后改写返回值；
-参数在 insmod 时传入（`target_uids` / `target_comms` / `exclude_comms`），
+Probe PID Guard 是本项目自行编写并编译的：默认使用 `sys_call_table` FP Hook（O(1) 快速拒绝、不兼容时自动回退 `kretprobe __arm64_sys_getppid`），命中目标后改写返回值；随包全 **8 套精确 KMI**，并带跨启动崩溃熔断守卫（`pid_guard.loading` / `pid_guard.paused`）。
+参数在 insmod 时传入（`target_uids` / `target_comms` / `exclude_comms` / `backend_mode=auto|fp|kretprobe`），
 sysfs 侧权限为 `0440`，只有 root 可读。它是可选组件，1.2.8 起默认关闭；开启后开机自动加载，关闭即卸载。
 
 ```
@@ -135,16 +145,16 @@ sh tools/build_webui.sh          # npm ci（首次）+ 类型检查 + vite build
 
 ## 验证与限制（摘要）
 
-- KSU 系真机（1.3.3，小米 15 Ultra / 6.6.77）：fork LKM 加载 `resolved 126/126`、36 个参数、
-  `integrity=ok`、`apply rc=0`、规则 16 条生效。
-- QEMU GKI：8 个 KMI 各 16 项 guest 断言全 PASS（证据 `docs/qemu-matrix-134/`）；模块级 APatch 路径 14/14。
-- 离线：**73 通过 / 0 失败 / 3 跳过**（跳过项依赖 node 或特定环境）、前端 **19 文件 171 项**、门禁 **7/7**。
+- KSU 系真机冷启动（1.3.5，小米 15 Ultra / `android15-6.6`）：fork LKM（基于 `v2.4.0-r9`）加载 `resolved 147/147`、
+  `integrity=ok`、`apply rc=0`、23 条规则生效，`pid_guard` FP Hook 装载并隐藏，`kernel_bl_hide` 与 `prop_spoof` 均启用。
+- QEMU GKI：8 个 KMI 各 16 项 guest 断言全 PASS（证据 `docs/qemu-matrix-134/`）；PID Guard 6.1/6.6/6.12/6.18 在 PAC+BTI 下全 PASS（`tools/qemu/pid_guard/`）；模块级 APatch 路径 14/14 PASS。
+- 离线与 CI：Shell 单测 **87/87 PASS**、Python 单测 **20/20 OK**、C 宿主测试 **2/2 PASS**、WebUI Vitest **21 文件 186 项 PASS**、发布门禁 **10/10 OK**。
 - KMI 覆盖：8 个 KMI 中仅 `android15-6.6` 做过真机冷启动验证；其余 7 套只做编译 + QEMU/离线。
 - 社区分布（匿名统计，2026-11-25：437 次安装 / 135 种内核串）：**91% 的安装落在已打包的 8 个 KMI 内**，
   其余 22 种内核串（35 次）匹配不到，其中 4 种是 4.x/5.4 旧内核（不支持）。
   逐项清单与处理方式见 [KMI 匹配 · 未覆盖内核](docs/KMI.md#未覆盖内核社区实测分布2026-11-25)。
 - 未验证：Magisk 真机冷启动、APatch 真机全链路、其余 7 个 KMI。
-- PID Guard：真机仅 6.6.77 验证装载 / 隐藏 / 参数即时重载 / 关闭卸载；其余 5 套 KMI 只编译未运行。
+- PID Guard：真机仅 6.6.77 验证装载 / 隐藏 / 参数即时重载 / 关闭卸载；其余 7 套 KMI 尚未真机验收（6.1/6.6/6.12/6.18 已做 QEMU PAC+BTI 验证）。
 - 版本号说明：1.3.3 是 fork LKM 的首个发布版；此前 1.3.4-dev 仅是开发线，从未发布。
 - `sus_path` 目录重建：1.2.7 起普通规则也按 inode 比对，下次 apply 会撤销旧规则并按新 inode 重加；即时恢复仍需内核事件钩子（原型未合并）。
 - 默认隐藏 `/data/adb`：NeoZygisk 用户必须删除该行；模块/SUSFS 不支持从已隐藏父目录中排除子目录（外部反馈的 zygote 循环风险）。
