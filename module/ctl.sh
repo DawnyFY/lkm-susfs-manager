@@ -770,13 +770,27 @@ case "$1" in
 
     pid_guard_reload)
         # 只重载可选的 PID 隐藏组件：不碰 SUSFS 规则、不触发 LKM 加载。
-        # KMI 必须用 select_kmi 现算（$KMI 只在 status() 内部赋值，这里为空会掉进
-        # pid_guard.sh 的 uname -r 兜底，而 osrelease 可能已被本模块伪装）
-        [ -f "$MODDIR/kmi.sh" ] && . "$MODDIR/kmi.sh"
-        _pg_rel=$(real_kernel_release 2>/dev/null)
-        _pg_kmi=$(select_kmi "$_pg_rel" "$MODDIR" 2>/dev/null)
-        sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}"
+        # KMI 必须优先尊重合法 force_kmi，再用 select_kmi 现算（$KMI 只在 status() 内部赋值，
+        # 这里为空会掉进 pid_guard.sh 的 uname -r 兜底，而 osrelease 可能已被本模块伪装）
+        _pg_kmi=""
+        _pg_fk=$(cfg_get force_kmi "" 2>/dev/null)
+        case "$_pg_fk" in *[!A-Za-z0-9._-]*) _pg_fk="" ;; esac
+        if [ -n "$_pg_fk" ] && [ -s "$MODDIR/lib/pid_guard/$_pg_fk/generic_pid_guard.ko" ]; then
+            _pg_kmi="$_pg_fk"
+        fi
+        if [ -z "$_pg_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
+            . "$MODDIR/kmi.sh"
+            _pg_rel=$(real_kernel_release 2>/dev/null)
+            _pg_kmi=$(select_kmi "$_pg_rel" "$MODDIR" 2>/dev/null) || _pg_kmi=""
+        fi
+        [ -n "$_pg_kmi" ] || _pg_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+        PG_MANUAL=1 sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}"
         _prc=$?
+        if [ "$_prc" = "0" ] && [ -d /sys/module/generic_pid_guard ]; then
+            # 存活观察 2 秒后再清除守卫标记：若挂钩后立即触发 panic，下次开机将自动暂停 pid_guard
+            sleep 2
+            rm -f "$STATE/pid_guard.loading" 2>/dev/null
+        fi
         echo "pid_guard_result=$(grep -m1 '^result=' "$STATE/pid_guard.status" 2>/dev/null | cut -d= -f2)"
         exit "$_prc"
         ;;
@@ -894,6 +908,25 @@ case "$1" in
             tail -n 200 "$MODDIR/load.log" 2>/dev/null
             echo "===== apply.log (tail 300) ====="
             tail -n 300 "$MODDIR/apply.log" 2>/dev/null
+            echo "===== pstore (crash summary) ====="
+            _el_pdir=$(_pstore_dir)
+            _el_pout=""
+            if [ -d "$_el_pdir" ]; then
+                _el_pout=$(
+                    for _el_pf in "$_el_pdir"/*; do
+                        [ -r "$_el_pf" ] || continue
+                        _el_ctx=$(pstore_fault_context "$_el_pf")
+                        [ -n "$_el_ctx" ] || continue
+                        echo "--- ${_el_pf##*/} ---"
+                        printf '%s\n' "$_el_ctx"
+                    done | head -n 120
+                )
+            fi
+            if [ -n "$_el_pout" ]; then
+                printf '%s\n' "$_el_pout"
+            else
+                echo "none"
+            fi
         } > "$_out" 2>/dev/null
         if [ -s "$_out" ]; then
             chmod 600 "$_out" 2>/dev/null
@@ -1331,6 +1364,11 @@ case "$1" in
         _sw_bh=${kernel_bl_hide:-0}; case "$_sw_bh" in 0|1) ;; *) _sw_bh=0 ;; esac
         _sw_ps=${prop_spoof:-0};     case "$_sw_ps" in 0|1) ;; *) _sw_ps=0 ;; esac
         _sw_pv=${proc_view:-0};      case "$_sw_pv" in 0|1) ;; *) _sw_pv=0 ;; esac
+        _sw_pvd=${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}
+        if [ "${spoof_uname:-0}" = "1" ] && [ "$_sw_pv" != "1" ] && [ -e "$_sw_pvd/proc_view" ]; then
+            proc_view=1
+            _sw_pv=1
+        fi
         prop_targets_seed >/dev/null 2>&1 || true
         for _sw_f in apply_kernel_bl_hide apply_prop_spoof apply_proc_view; do
             _sw_out=$($_sw_f 2>&1); _sw_c=$?

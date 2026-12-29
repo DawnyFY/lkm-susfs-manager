@@ -139,4 +139,18 @@ describe("PID reload feedback", () => {
     expect(store.state.banner).toEqual({ kind: "ok", text: t(enabled === "1" ? "msg.pg_on" : "msg.pg_off") });
     expect(api.getPidBundle).toHaveBeenCalledTimes(2);
   });
+
+  it("does not report save failure when post-reload status refresh throws", async () => {
+    vi.mocked(api.getPidBundle)
+      .mockResolvedValueOnce({ conf: "enabled=1\ntarget_uids=99000-99999", status: { pid_guard_result: "paused" } })
+      .mockRejectedValueOnce(new Error("refresh timeout"));
+    vi.mocked(api.pgReload).mockResolvedValue({ code: 0, stdout: "pid_guard_result=ok\n", stderr: "" });
+    const wrapper = render(PidTab);
+    await flushPromises();
+    await button(wrapper, "common.save").trigger("click");
+    await flushPromises();
+    expect(store.state.banner).toEqual({ kind: "ok", text: t("msg.pg_on") });
+    expect(api.getPidBundle).toHaveBeenCalledTimes(2);
+    expect(store.state.busy).toBe(false);
+  });
 });

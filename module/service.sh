@@ -8,15 +8,26 @@ MODDIR=/data/adb/modules/susfs_allinone
 _sv_ensure_pid_guard() {
     [ -f "$CONFIG/pid_guard.conf" ] || return 0
     [ "$(conf_get enabled "$CONFIG/pid_guard.conf" 2>/dev/null)" = "1" ] || return 0
-    [ -d /sys/module/generic_pid_guard ] && return 0
-    _sv_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+    if [ -d /sys/module/generic_pid_guard ]; then
+        rm -f "$STATE/pid_guard.loading" 2>/dev/null
+        return 0
+    fi
+    _sv_kmi=""
+    _sv_fk=$(cfg_get force_kmi "" 2>/dev/null)
+    case "$_sv_fk" in *[!A-Za-z0-9._-]*) _sv_fk="" ;; esac
+    if [ -n "$_sv_fk" ] && [ -s "$MODDIR/lib/pid_guard/$_sv_fk/generic_pid_guard.ko" ]; then
+        _sv_kmi="$_sv_fk"
+    fi
+    [ -n "$_sv_kmi" ] || _sv_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
     if [ -z "$_sv_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
         . "$MODDIR/kmi.sh"
         _sv_rel=$(real_kernel_release 2>/dev/null)
         [ -n "$_sv_rel" ] || _sv_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         _sv_kmi=$(select_kmi "$_sv_rel" "$MODDIR" 2>/dev/null) || _sv_kmi=""
     fi
-    sh "$MODDIR/pid_guard.sh" "${_sv_kmi:-unknown}" >/dev/null 2>&1 || true
+    if sh "$MODDIR/pid_guard.sh" "${_sv_kmi:-unknown}" >/dev/null 2>&1 && [ -d /sys/module/generic_pid_guard ]; then
+        rm -f "$STATE/pid_guard.loading" 2>/dev/null
+    fi
 }
 
 if ! boot_gate_ok; then

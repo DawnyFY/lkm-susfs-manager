@@ -106,6 +106,18 @@ hide_gapps=${hide_gapps:-0}
 # 完整性校验先做：快速路径和其他早退都不能绕过它
 _cf_run 2>&1 || { echo "[!] 文件被修改，拒绝应用规则"; _set_apply_result failed; exit 1; }
 
+_ap_run_pid_guard() {
+    if [ "${AUTOLOAD:-0}" = "1" ]; then
+        sh "$MODDIR/pid_guard.sh" "$1" >/dev/null 2>&1 || true
+    else
+        PG_MANUAL=1 sh "$MODDIR/pid_guard.sh" "$1" >/dev/null 2>&1 || true
+        if [ -f "$STATE/pid_guard.loading" ] && [ -d /sys/module/generic_pid_guard ]; then
+            sleep 2
+            rm -f "$STATE/pid_guard.loading" 2>/dev/null
+        fi
+    fi
+}
+
 # 0. 快速路径：配置与内核侧规则都没变就跳过整轮重建。
 #    实测 apply 约 1.7 s（16 条规则逐条下发），而「保存并应用」大多只是改一两个开关，
 #    每次都全量重建让 WebUI 长时间停在「处理中」。
@@ -152,9 +164,9 @@ if [ -n "$_ap_digest" ] && [ "$_ap_digest" = "$_ap_prev" ] && [ "${replace_rules
     _fp_pg_loaded=0
     [ -d /sys/module/generic_pid_guard ] && _fp_pg_loaded=1
     if [ "$_fp_pg_en" = "1" ] && [ "$_fp_pg_loaded" = "0" ]; then
-        sh "$MODDIR/pid_guard.sh" "$_fp_kmi" >/dev/null 2>&1 || true
+        _ap_run_pid_guard "$_fp_kmi"
     elif [ "$_fp_pg_en" != "1" ] && [ "$_fp_pg_loaded" = "1" ]; then
-        sh "$MODDIR/pid_guard.sh" "$_fp_kmi" >/dev/null 2>&1 || true
+        _ap_run_pid_guard "$_fp_kmi"
     fi
     # 关键：load.sh 在「LKM 已就绪、跳过加载」时会把模块描述写成「… 等待应用规则」，
     # 管理器里就一直是"待应用"。这里必须把描述改写回"运行中"，否则用户点完首页的
@@ -947,9 +959,6 @@ case "$_ap_bh" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$(
 _ap_ps=0; apply_prop_spoof || _ap_ps=$?
 case "$_ap_ps" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 
-# /proc/version + osrelease 视图重写（fork LKM 的 proc_view 层）
-_ap_pv=0; apply_proc_view || _ap_pv=$?
-case "$_ap_pv" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 # 应用 UID 检测阻断（priority_uid_filter；官方与 fork v2.4.0-r8+ LKM 都支持 /proc/susfs_priority_uid）
 _ap_pu=0; apply_priority_uid_filter || _ap_pu=$?
 case "$_ap_pu" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
@@ -1064,10 +1073,12 @@ apply_hide_modules
 # 伪装前先记下真实内核，出问题时可用 ctl.sh restore_uname 还原
 save_real_uname
 if has_feature CONFIG_KSU_SUSFS_SPOOF_UNAME; then
+    _pvd=${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}
     if [ "$spoof_uname" = "1" ]; then
         _r=${spoof_uname_release:-default}
         _v=${spoof_uname_version:-default}
         if "$BIN" set_uname "$_r" "$_v" >/dev/null 2>&1; then
+            printf '1\n' > "$STATE/.uname_spoofed" 2>/dev/null
             # 命令返回 0 不等于真的生效：回读 uname -r 核对（audit-legacy2 MAJ-2）
             _un_r=$(uname -r 2>/dev/null)
             if [ "$_r" != "default" ] && [ -n "$_r" ] && [ "$_un_r" != "$_r" ]; then
@@ -1077,19 +1088,34 @@ if has_feature CONFIG_KSU_SUSFS_SPOOF_UNAME; then
                 echo "[i] uname 伪装已生效: $_r / $_v（uname -r=$_un_r）"
                 echo "[i] 注意：部分内核只伪装 uname -r，uname -v 可能仍是真实值"
             fi
+            if [ -e "$_pvd/proc_view" ]; then
+                if [ "${proc_view:-0}" != "1" ]; then
+                    proc_view=1
+                    echo "[i] 已开启 spoof_uname 且当前为 fork LKM，自动同步启用 proc_view 防止 /proc/version 不一致"
+                fi
+            else
+                echo "[!] 警告：当前 LKM 不支持 proc_view（仅 fork LKM 支持），仅伪装 uname 会导致 /proc/version 与 uname 不一致被检测为「伪装内核」；建议开启 use_fork_lkm=1 并重启"
+            fi
         else
             echo "[!] uname 伪装设置失败"
             _rule_fails=$((_rule_fails + 1))
         fi
     else
-        if "$BIN" set_uname default default >/dev/null 2>&1; then
-            echo "[i] uname 伪装已还原"
-            save_real_uname force
+        if kernel_release_spoofed || [ -f "$STATE/.uname_spoofed" ]; then
+            if "$BIN" set_uname default default >/dev/null 2>&1; then
+                rm -f "$STATE/.uname_spoofed" 2>/dev/null
+                echo "[i] uname 伪装已还原"
+                save_real_uname force
+            fi
         fi
     fi
 else
     echo "[i] 内核未启用 SPOOF_UNAME，跳过"
 fi
+
+# /proc/version + osrelease + version 视图重写（fork LKM 的 proc_view 层，必须在 8b 之后执行以同步开关）
+_ap_pv=0; apply_proc_view || _ap_pv=$?
+case "$_ap_pv" in 0) ;; 2) _feat_unsup=$((_feat_unsup + 1)) ;; *) _rule_fails=$((_rule_fails + 1)) ;; esac
 
 # 5c. 仅解锁 BL 可用的隐藏项（临时 root 下早期阶段已过，做了也无效）
 if [ "$hide_vendor_sepolicy" = "1" ] || [ "$vold_isolation" = "1" ]; then
@@ -1270,7 +1296,7 @@ printf '%s\n' "${_rule_fails:-0}" > "$STATE/apply_fails" 2>/dev/null
 
 # 8c. Probe PID Guard：配置改了就就地重载/卸载，不必重启
 # 可选组件，成败不影响本次 apply 的结果（自己写 state/pid_guard.status）
-sh "$MODDIR/pid_guard.sh" "$KMI" >/dev/null 2>&1 || true
+_ap_run_pid_guard "$KMI"
 
 if [ "${_rule_missing:-0}" -gt 0 ] 2>/dev/null; then
     echo "[i] 另有 $_rule_missing 条规则的目标路径不存在，已跳过（不算失败）"

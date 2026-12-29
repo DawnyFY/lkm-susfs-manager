@@ -669,7 +669,15 @@ static int pg_patch_ptr(pg_syscall_fn_t *slot, pg_syscall_fn_t new_val,
 
 static bool pg_has_landing_pad(const void *fn)
 {
-	switch (READ_ONCE(*(const u32 *)fn)) {
+	u32 insn = 0;
+
+	if (pg_copy_from_nofault_fn) {
+		if (pg_call_copy_from_nofault(&insn, fn, sizeof(insn)))
+			return false;
+	} else {
+		insn = READ_ONCE(*(const u32 *)fn);
+	}
+	switch (insn) {
 	case PG_ARM64_BTI_C:
 	case PG_ARM64_BTI_JC:
 	case PG_ARM64_PACIASP:
@@ -875,6 +883,68 @@ static struct kretprobe gp_kr = {
 	.maxactive = 64,
 };
 
+/* Follow ARM64 LLVM-CFI jump-table stubs ([bti]; b <target>) to the real body
+ * so kretprobe does not place BRK on a BTI landing pad / stub entry. */
+static bool pg_prepare_kretprobe_target(struct kretprobe *kr)
+{
+	unsigned long addr, cur;
+	bool followed = false;
+	int hop;
+
+	if (!kr || !kr->kp.symbol_name || !pg_copy_from_nofault_fn)
+		return false;
+	addr = pg_sym(kr->kp.symbol_name);
+	if (!addr)
+		return false;
+	cur = addr;
+	for (hop = 0; hop < 4; hop++) {
+		u32 insn = 0, insn2 = 0;
+		long disp;
+
+		if (pg_call_copy_from_nofault(&insn, (const void *)cur, sizeof(insn)))
+			break;
+		if (insn == PG_ARM64_BTI_C || insn == 0xd503249fu || insn == PG_ARM64_BTI_JC) {
+			if (pg_call_copy_from_nofault(&insn2, (const void *)(cur + 4),
+						      sizeof(insn2)))
+				break;
+			if ((insn2 & 0xfc000000u) != 0x14000000u)
+				break;
+			disp = (long)(insn2 & 0x03ffffffu) << 2;
+			if (disp & (1L << 27))
+				disp |= ~((1L << 28) - 1);
+			cur = cur + 4 + disp;
+			followed = true;
+			continue;
+		}
+		if ((insn & 0xfc000000u) == 0x14000000u) {
+			disp = (long)(insn & 0x03ffffffu) << 2;
+			if (disp & (1L << 27))
+				disp |= ~((1L << 28) - 1);
+			cur += disp;
+			followed = true;
+			continue;
+		}
+		break;
+	}
+	if (followed && cur != addr) {
+		kr->kp.symbol_name = NULL;
+		kr->kp.addr = (kprobe_opcode_t *)cur;
+		pr_info("generic_pid_guard: kretprobe followed CFI stub %px -> %px\n",
+			(void *)addr, (void *)cur);
+		return true;
+	}
+	return false;
+}
+
+static int pg_arm_kretprobe(void)
+{
+	gp_kr.kp.symbol_name = "__arm64_sys_getppid";
+	gp_kr.kp.addr = NULL;
+	gp_kr.kp.flags = 0;
+	pg_prepare_kretprobe_target(&gp_kr);
+	return register_kretprobe(&gp_kr);
+}
+
 static int __init gp_init(void)
 {
 	const char *mode = param_backend_mode;
@@ -908,7 +978,7 @@ static int __init gp_init(void)
 	}
 
 	if (!strcmp(mode, "kretprobe")) {
-		rc = register_kretprobe(&gp_kr);
+		rc = pg_arm_kretprobe();
 		if (rc) {
 			pr_err("generic_pid_guard: kretprobe register failed %d\n", rc);
 			return rc;
@@ -932,7 +1002,7 @@ static int __init gp_init(void)
 	}
 
 	pr_warn("generic_pid_guard: fp backend unavailable (%d), falling back to kretprobe\n", rc);
-	rc = register_kretprobe(&gp_kr);
+	rc = pg_arm_kretprobe();
 	if (rc) {
 		pr_err("generic_pid_guard: kretprobe register failed %d\n", rc);
 		return rc;

@@ -294,6 +294,7 @@ case "$ENABLED" in 1) ;; *) ENABLED=0 ;; esac
 
 # 关闭态不要求目标非空：出厂默认就是 enabled=0 + 空目标，不能每次都报配置被拒绝
 if [ "$ENABLED" != "1" ]; then
+    rm -f "$STATE/pid_guard.loading" "$STATE/pid_guard.paused" 2>/dev/null
     unload || exit 1
     exit 0
 fi
@@ -352,12 +353,39 @@ case "$KMI_FULL" in
     android16-6.12) SHORT=6.12 ;;
     android17-6.18) SHORT=6.18 ;;
 esac
+# 全 KMI 统一默认 auto：优先 FP Hook（sys_call_table），不兼容时自动回退 kretprobe。
+# （Vivo 5.10 实测：FP Hook 稳定运行，强行切换 kretprobe 反而触发崩溃。）
 KO=""
 [ -n "$KMI_FULL" ] && KO="$MODDIR/lib/pid_guard/$KMI_FULL/generic_pid_guard.ko"
 if [ -z "$KO" ] || [ ! -f "$KO" ]; then
     echo "pid_guard: no ko for KMI ${KMI_FULL:-unknown} (${SHORT:-unknown})" >> "$LOG"
     write_status no_ko "$KMI_FULL" "$SHORT" 0
     exit 0
+fi
+
+# 独立防崩溃循环守卫：上次自动/手动加载后未完成启动（boot_id 已变更），本次暂停自动加载。
+BOOT_ID_FILE=${PG_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}
+_pg_boot_id=$(cat "$BOOT_ID_FILE" 2>/dev/null)
+_pg_loading="$STATE/pid_guard.loading"
+_pg_paused="$STATE/pid_guard.paused"
+if [ "${PG_MANUAL:-0}" = "1" ]; then
+    rm -f "$_pg_paused" "$_pg_loading" 2>/dev/null
+else
+    if [ -f "$_pg_paused" ]; then
+        log "[!] pid_guard 已因疑似崩溃暂停自动加载（在 WebUI 手动重载或关闭后重新开启可恢复）"
+        write_status paused "$KMI_FULL" "$SHORT" 0
+        exit 0
+    fi
+    if [ -f "$_pg_loading" ]; then
+        _pg_prev_bid=$(cat "$_pg_loading" 2>/dev/null)
+        if [ -n "$_pg_prev_bid" ] && [ "$_pg_prev_bid" != "$_pg_boot_id" ]; then
+            : > "$_pg_paused" 2>/dev/null
+            rm -f "$_pg_loading" 2>/dev/null
+            log "[!] pid_guard 上次加载（boot=$_pg_prev_bid）后未完成启动，疑似引起崩溃，已暂停自动加载"
+            write_status paused "$KMI_FULL" "$SHORT" 0
+            exit 0
+        fi
+    fi
 fi
 
 HASH=$(conf_hash)
@@ -404,6 +432,11 @@ if [ -z "$PG_LOADER" ]; then
     exit 0
 fi
 
+# insmod 前落守卫标记；若随后内核 panic 复位，下次启动会因 boot_id 变化自动暂停加载。
+if [ -n "$_pg_boot_id" ]; then
+    printf '%s\n' "$_pg_boot_id" > "$_pg_loading" 2>/dev/null
+fi
+
 if [ "$PG_LOADER" = "ksud" ]; then
     "$KSUD" insmod "$KO" \
       target_uids="$UIDS" \
@@ -421,7 +454,7 @@ else
 fi
 if [ "$rc" -ne 0 ] || ! loaded; then
     log "[!] pid_guard insmod 失败 rc=$rc（SUSFS 规则不受影响）"
-    rm -f "$STATE/pid_guard.conf_hash" 2>/dev/null
+    rm -f "$STATE/pid_guard.conf_hash" "$_pg_loading" 2>/dev/null
     write_status failed "$KMI_FULL" "$SHORT" "$rc"
     exit 1
 fi

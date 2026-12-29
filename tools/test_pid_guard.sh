@@ -123,12 +123,30 @@ chk "首次加载 写隐藏列表" "$(hide_has)" "yes"
 chk "首次加载 日志记录已加载" "$(loghas 'pid_guard 已加载')" "yes"
 chk "首次加载 不再重复 ksud 的原话" "$(loghas 'Loaded kernel module')" "no"
 
-# 5b. 5.10 / 5.15 精确按完整 KMI 区分（绝不合并）
+# 5b. 5.10 / 5.15 精确按完整 KMI 区分（绝不合并），且 auto 模式下全 KMI 优先走 fp（backend_mode=auto）
 for pair_kmi in android12-5.10 android13-5.10 android13-5.15 android14-5.15; do
     reset
     chk "精确 KMI $pair_kmi 返回 0" "$(run 1 "$pair_kmi")" "0"
     chk "精确 KMI $pair_kmi 命中专属 ko" "$(grep -c "lib/pid_guard/$pair_kmi/generic_pid_guard.ko" "$ARGS")" "1"
+    chk "精确 KMI $pair_kmi auto 透传 backend_mode=auto" "$(grep -c 'backend_mode=auto' "$ARGS")" "1"
 done
+
+# 5c. 显式指定 backend_mode 时按用户指定执行（覆盖 auto 策略）
+reset
+printf 'enabled=1\ntarget_uids=99000-99999\ntarget_comms=probe-*\nexclude_comms=\nbackend_mode=fp\n' > "$MOD/config/pid_guard.conf"
+rm -f "$MOD/state/pid_guard.status" "$MOD/load.log" "$MOD/state/pid_guard.conf_hash"
+: > "$ARGS"
+env PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android14-5.15 >/dev/null 2>&1
+chk "android14-5.15 显式 fp 覆盖默认策略" "$(grep -c 'backend_mode=fp' "$ARGS")" "1"
+
+reset
+printf 'enabled=1\ntarget_uids=99000-99999\ntarget_comms=probe-*\nexclude_comms=\nbackend_mode=kretprobe\n' > "$MOD/config/pid_guard.conf"
+rm -f "$MOD/state/pid_guard.status" "$MOD/load.log" "$MOD/state/pid_guard.conf_hash"
+: > "$ARGS"
+env PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android15-6.6 >/dev/null 2>&1
+chk "android15-6.6 显式 kretprobe 覆盖默认策略" "$(grep -c 'backend_mode=kretprobe' "$ARGS")" "1"
 
 # 6. 同一份配置再次 apply：幂等，不重复 insmod
 reset
@@ -287,6 +305,46 @@ rm -f "$MOD/state/pid_guard.matched"
 env PG_PROC="$FPROC" PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
     PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android15-6.6 >/dev/null 2>&1
 chk "count_matched 精确统计（命中 101/102/105，排除 103，忽略 104）" "$(sed -n 's/^matched=//p' "$MOD/state/pid_guard.status")" "3"
+
+# 12. 独立防崩溃循环守卫：跨 boot 遗留 pid_guard.loading -> 自动暂停；PG_MANUAL=1 / enabled=0 可恢复
+reset
+seed 1
+FAKEBID="$TMP/boot_id"
+printf 'boot-2\n' > "$FAKEBID"
+printf 'boot-1\n' > "$MOD/state/pid_guard.loading"
+rm -f "$MOD/state/pid_guard.paused" "$MOD/state/pid_guard.status" "$MOD/load.log" "$MOD/state/pid_guard.conf_hash"
+: > "$ARGS"
+env PG_BOOT_ID_FILE="$FAKEBID" PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android12-5.10 >/dev/null 2>&1
+chk "跨 boot 遗留 loading 自动暂停" "$(status)" "paused"
+chk "自动暂停不执行 insmod" "$(ksud_calls)" "0"
+chk "自动暂停已落盘 paused 标记" "$([ -f "$MOD/state/pid_guard.paused" ] && echo yes || echo no)" "yes"
+
+env PG_BOOT_ID_FILE="$FAKEBID" PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android12-5.10 >/dev/null 2>&1
+chk "已暂停后再次自动加载仍保持 paused" "$(status)" "paused"
+chk "已暂停后仍不执行 insmod" "$(ksud_calls)" "0"
+
+env PG_MANUAL=1 PG_BOOT_ID_FILE="$FAKEBID" PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android12-5.10 >/dev/null 2>&1
+chk "PG_MANUAL=1 清除 paused 并重新加载" "$(status)" "ok"
+chk "PG_MANUAL=1 确实调用了 insmod" "$(ksud_calls)" "1"
+chk "PG_MANUAL=1 已移除 paused 标记" "$([ -f "$MOD/state/pid_guard.paused" ] && echo yes || echo no)" "no"
+chk "加载前已写入当前 boot_id 的 loading 标记" "$(cat "$MOD/state/pid_guard.loading" 2>/dev/null)" "boot-2"
+
+: > "$MOD/state/pid_guard.paused"
+seed 0
+env PG_BOOT_ID_FILE="$FAKEBID" PG_SYS_MOD="$SYSMOD" PG_PROC_MODULES="$PROCMOD" PG_HIDE_LIST="$HIDE" PG_KSUD="$TMP/bin/ksud" \
+    PATH="$TMP/bin:$PATH" KSUD_ARGS="$ARGS" sh "$MOD/pid_guard.sh" android12-5.10 >/dev/null 2>&1
+chk "enabled=0 清除 paused 与 loading 标记" "$([ ! -f "$MOD/state/pid_guard.paused" ] && [ ! -f "$MOD/state/pid_guard.loading" ] && echo yes || echo no)" "yes"
+
+# 13. 静态回归：手动路径（apply.sh/load.sh/ctl.sh）清除 loading；load/ctl/boot-completed/service 尊重 force_kmi
+chk "apply.sh 含 _ap_run_pid_guard 且手动模式清 loading" "$(grep -c 'PG_MANUAL=1 sh "\$MODDIR/pid_guard.sh"' "$REPO/apply.sh")" "1"
+chk "load.sh 手动路径传 PG_MANUAL=1 并清 loading" "$(grep -c 'PG_MANUAL=1' "$REPO/load.sh")" "4"
+chk "load.sh 早退分支优先读 force_kmi" "$(grep -c '_pg_fk=\$(cfg_get force_kmi' "$REPO/load.sh")" "1"
+chk "ctl.sh pid_guard_reload 优先读 force_kmi" "$(grep -c '_pg_fk=\$(cfg_get force_kmi' "$REPO/ctl.sh")" "1"
+chk "boot-completed.sh 优先读 force_kmi" "$(grep -c '_bc_fk=\$(cfg_get force_kmi' "$REPO/boot-completed.sh")" "1"
+chk "service.sh 优先读 force_kmi" "$(grep -c '_sv_fk=\$(cfg_get force_kmi' "$REPO/service.sh")" "1"
 
 rm -rf "$TMP"
 exit "$fail"

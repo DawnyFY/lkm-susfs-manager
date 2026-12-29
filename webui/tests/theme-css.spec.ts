@@ -22,6 +22,7 @@ function value(sel: string, name: string): string {
 
 const COOL = 'html[data-theme="cool"]';
 const WARM = 'html[data-theme="warm"]';
+const NEWYEAR = 'html[data-theme="newyear"]';
 
 describe("主题 token 与原版一致", () => {
   it("暖灰圆角是 18/10，不是方角", () => {
@@ -79,5 +80,14 @@ describe("主题 token 与原版一致", () => {
   it("长路径与内容区不得触发横向溢出", () => {
     expect(css).toMatch(/\.content \{[^}]*overflow-x: hidden/);
     expect(css).toMatch(/\.row > span \{[^}]*overflow-wrap: anywhere/);
+  });
+
+  it("元旦红金主题包含关键 token、深色模式与非主按钮保护", () => {
+    expect(value(NEWYEAR, "--radius")).toBe("20px");
+    expect(value(NEWYEAR, "--btn-radius")).toBe("14px");
+    expect(value(NEWYEAR, "--accent")).toBe("#c81e3a");
+    expect(value(NEWYEAR, "--gold")).toBe("#c98a2c");
+    expect(css).toContain('html[data-theme="newyear"] .btn:not(.primary)');
+    expect(css).toMatch(/@media \(prefers-color-scheme: dark\)[\s\S]*html\[data-theme="newyear"\]/);
   });
 });

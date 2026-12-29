@@ -38,6 +38,7 @@ const RESULT: Record<string, string> = {
   stale: "stale",
   no_ko: "no_ko",
   bad_conf: "bad_conf",
+  paused: "paused",
   unsupported: "unsupported",
 };
 
@@ -71,6 +72,8 @@ onMounted(bootstrap);
 async function doSave(): Promise<void> {
   await withBusy(async () => {
     let saved = false;
+    let refreshed = false;
+    let refreshAttempted = false;
     try {
       const uids = normalizeCsv(form.uids);
       const comms = normalizeCsv(form.comms);
@@ -113,13 +116,22 @@ async function doSave(): Promise<void> {
       if (result.code !== 0) {
         throw new Error(result.stderr.trim() || result.stdout.trim() || t("status.command_failed", { code: result.code }));
       }
-      const res = (state.status.pid_guard_result || "").trim();
+      const outRes = (result.stdout.match(/^pid_guard_result=(.*)$/m)?.[1] || "").trim();
+      refreshAttempted = true;
+      try {
+        const { status } = await getPidBundle();
+        mergeStatus(status);
+        refreshed = true;
+      } catch {
+        // post-reload status refresh is best-effort; do not mask a succeeded save+reload
+      }
+      const res = ((refreshed ? state.status.pid_guard_result : "") || outRes || "").trim();
       if (res && res !== "ok" && res !== "unloaded" && res !== "skipped") setBanner("info", res);
       else setBanner("ok", form.enabled ? t("msg.pg_on") : t("msg.pg_off"));
     } catch (e) {
       setBanner("err", t("msg.save_failed", { e: (e as Error).message }));
     } finally {
-      if (saved) {
+      if (saved && !refreshAttempted) {
         try {
           const { status } = await getPidBundle();
           mergeStatus(status);
@@ -178,6 +190,9 @@ async function doRefresh(): Promise<void> {
         <b>{{ t("pid.matches") }}</b><span class="mono">{{ st.pid_guard_comms || "—" }}</span>
       </div>
     </div>
+    <p v-if="st.pid_guard_result === 'paused'" class="hint">
+      {{ t("pid.paused.hint") }}
+    </p>
     <p v-if="st.pid_guard_enabled === '1' && st.pid_guard_matched === '0'" class="hint">
       {{ t("pid.matched.zero") }}
     </p>

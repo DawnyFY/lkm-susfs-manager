@@ -25,14 +25,14 @@ bash tools/build_pid_guard_ddk.sh
 
 | KMI | 产物大小 | sha256 |
 |---|---|---|
-| android12-5.10 | 339,704 | `bcc805a64066bc1702c04f809a5112d4a42fc820b774d26d659c153263c03897` |
-| android13-5.10 | 339,040 | `909a674fab914cfb5339fecb5d698ef031400722e8ae61324b5db5bda52624fe` |
-| android13-5.15 | 344,912 | `e37d29288a2791e19985310bcb73d1dd7d710be40a5291a685a28cc58af42064` |
-| android14-5.15 | 353,496 | `dc4fa143d61f667ed7daa2d1fb43fdb8e44d2050f50b0ff7af4b021edebea5c7` |
-| android14-6.1 | 346,888 | `455ebdfd833faddad1d4817079b4ac49e3a33e758e556a74fea6f4ced74ee8a4` |
-| android15-6.6 | 232,472 | `3d1cb16f88f28d0a8b9d41d229a903f56198191300d0aa35a1b776d04ea1516c` |
-| android16-6.12 | 247,424 | `a98aa35230ceefb5194875b2eaebbf3a6a41ef687df27ec0151a4998df69e24a` |
-| android17-6.18 | 256,672 | `d5e111e912fe0426f52836b12346c1f66bd2764ed79728e15f1e31923264e4d5` |
+| android12-5.10 | 343,472 | `25a02d0201049fb12fd21104e33e3a473f3a3a3199833c2f4aeaf1ac5fb153ba` |
+| android13-5.10 | 345,264 | `9c11465be6087d9821340154c978bdcde658e1bb05ae31ed27ca766b488beb1b` |
+| android13-5.15 | 351,504 | `e421c152daa4e33450934b9a7c85eb146780143361a92b1bcccf63e951527bf2` |
+| android14-5.15 | 359,008 | `b270ce54a73fbc71695a62f749433e1c98b70fa44d90ee71c7d3e9771c896b54` |
+| android14-6.1 | 352,992 | `8b5d9d5fee60bb74e34eced1049d05b3f0f78953b08145244c9a9dd465d96c30` |
+| android15-6.6 | 235,944 | `b5f2c97d704aff2c95e14824350e09da5270257141b3ca36e10fe203a1765975` |
+| android16-6.12 | 249,800 | `dcbd3fb5d3c80b8cd29e059e1b48b097628bec01fcb63c75cea6f762888c1828` |
+| android17-6.18 | 258,992 | `0149458d9e3665b60e97f0e7c4015243096dbe1adcdb20602d7c5432c0a52ebb` |
 
 DDK 镜像标签：`android12-5.10-20260828` / `android13-5.10-20260828` / `android13-5.15-20260828` /
 `android14-5.15-20260828` / `android14-6.1-20260828` / `android15-6.6-20260828` /
@@ -43,7 +43,7 @@ DDK 镜像标签：`android12-5.10-20260828` / `android13-5.10-20260828` / `andr
 - 五个参数均为 `module_param_string(..., 0440)`（`target_uids`、`target_comms`、`exclude_comms`、`backend_mode`、`backend`）：目标 UID/comm 清单与后端状态属于检测面信息，sysfs 不能对普通进程可读。
 - 按全部 8 个精确 KMI 分别构建并打包至 `lib/pid_guard/<kmi>/generic_pid_guard.ko`，禁止按 minor 合并 `5.10`/`5.15`（`android13-5.10` 与 `android12-5.10` 的 `struct module` 布局不同，`android14-5.15` 与 `android13-5.15` 的 SCS/task_struct 布局不同）。
 - 装载期执行 `pg_verify_task_layout()`（`copy_from_kernel_nofault` 校验 `current->real_cred == current->cred`、`uid/euid/fsuid == 0`、`comm` 合法 ASCII），不符立即拒绝加载；`fp` 后端额外校验 `__arm64_sys_getppid` 符号身份与 6.1+ kCFI typeid / 5.10–5.15 `.cfi_jt`，不匹配时自动回退 `kretprobe`。
-- `backend_mode` 支持 `auto`（默认，优先 FP，不兼容回退 `kretprobe`）/ `fp` / `kretprobe`。
+- `backend_mode` 支持 `auto`（默认，全 KMI 优先 FP，不兼容自动回退 `kretprobe`）/ `fp` / `kretprobe`。`kretprobe` 路径在注册前会安全跟进 ARM64 LLVM-CFI 跳板桩（`[bti]; b <target>`）到真实函数体，避免直接在 BTI landing pad 上插 `BRK`。
 - `parse_list()` / `pat_match()`：默认精确匹配 comm，只有显式尾部 `*` 才做前缀匹配；空前缀（含裸 `*`）被忽略。
 - 未配置任何目标时（UID 段与 comm 都为空）保持 `idle`，不挂 `sys_call_table` 也不注册 kretprobe。
 - 默认 `fp` 后端通过 fixmap + `stop_machine` 仅改写 `sys_call_table[__NR_getppid]`（及同地址的 compat 槽位）8 字节指针，不改内核 `.text`，初始化时临时 probe `kallsyms_lookup_name` 后立刻 `unregister_kprobe`，运行时零 kprobe/kretprobe；卸载时恢复指针并执行 `synchronize_rcu()` + `synchronize_rcu_tasks()`（回退 `msleep(50)`）排空在途调用。

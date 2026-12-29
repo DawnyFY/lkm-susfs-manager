@@ -403,7 +403,7 @@ _pstore_classify() {
         [ -n "$_pc_ctx" ] || continue
         _pc_cul=$(printf '%s\n' "$_pc_ctx" | _pstore_culprit_from_text)
         # 只有故障现场的调用栈里出现本模块符号才算自己的
-        if printf '%s\n' "$_pc_ctx" | grep -v "Modules linked in" | grep -qE "susfs_guard_lkm|susfs_allinone"; then
+        if printf '%s\n' "$_pc_ctx" | grep -v "Modules linked in" | grep -qE "susfs_guard_lkm|susfs_allinone|generic_pid_guard"; then
             _PC_KIND=mine
             _PC_CULPRIT=$_pc_cul
             return 0
@@ -430,18 +430,50 @@ pstore_crash_suspect() {
 pstore_fault_context() {
     _fc_f=$1
     [ -f "$_fc_f" ] || return 0
-    _fc_pat="Kernel panic|Oops|Unable to handle kernel|BUG:|Internal error"
+    _fc_hdr_pat="CFI failure|Unable to handle kernel|Internal error|Oops|BUG:"
+    _fc_lead_pat="CFI failure|Unable to handle kernel|\[ cut here \]"
+    _fc_panic_pat="Kernel panic"
     for _fc_win in 524288 4194304 0; do
         if [ "$_fc_win" = "0" ]; then
-            _fc_line=$(grep -nE "$_fc_pat" "$_fc_f" 2>/dev/null | tail -1 | cut -d: -f1)
+            _fc_line=$(tr -d '\0' < "$_fc_f" 2>/dev/null | grep -nE "$_fc_hdr_pat" 2>/dev/null | grep -v "Kernel panic" | tail -1 | cut -d: -f1)
+            case "$_fc_line" in
+                ''|*[!0-9]*)
+                    _fc_line=$(tr -d '\0' < "$_fc_f" 2>/dev/null | grep -nE "$_fc_panic_pat" 2>/dev/null | tail -1 | cut -d: -f1)
+                    ;;
+                *)
+                    if [ "$_fc_line" -gt 1 ]; then
+                        _fc_lo=$((_fc_line - 12))
+                        [ "$_fc_lo" -lt 1 ] && _fc_lo=1
+                        _fc_rel=$(tr -d '\0' < "$_fc_f" 2>/dev/null | sed -n "${_fc_lo},${_fc_line}p" 2>/dev/null | grep -nE "$_fc_lead_pat" 2>/dev/null | grep -v "Kernel panic" | head -n 1 | cut -d: -f1)
+                        case "$_fc_rel" in
+                            ''|*[!0-9]*) ;;
+                            *) _fc_line=$((_fc_lo + _fc_rel - 1)) ;;
+                        esac
+                    fi
+                    ;;
+            esac
+            case "$_fc_line" in ''|*[!0-9]*) continue ;; esac
+            tr -d '\0' < "$_fc_f" 2>/dev/null | tail -n +"$_fc_line" | head -n 120
         else
-            _fc_line=$(tail -c "$_fc_win" "$_fc_f" 2>/dev/null | grep -nE "$_fc_pat" 2>/dev/null | tail -1 | cut -d: -f1)
-        fi
-        case "$_fc_line" in ''|*[!0-9]*) continue ;; esac
-        if [ "$_fc_win" = "0" ]; then
-            tail -n +"$_fc_line" "$_fc_f" 2>/dev/null | head -n 120
-        else
-            tail -c "$_fc_win" "$_fc_f" 2>/dev/null | tail -n +"$_fc_line" | head -n 120
+            _fc_line=$(tail -c "$_fc_win" "$_fc_f" 2>/dev/null | tr -d '\0' 2>/dev/null | grep -nE "$_fc_hdr_pat" 2>/dev/null | grep -v "Kernel panic" | tail -1 | cut -d: -f1)
+            case "$_fc_line" in
+                ''|*[!0-9]*)
+                    _fc_line=$(tail -c "$_fc_win" "$_fc_f" 2>/dev/null | tr -d '\0' 2>/dev/null | grep -nE "$_fc_panic_pat" 2>/dev/null | tail -1 | cut -d: -f1)
+                    ;;
+                *)
+                    if [ "$_fc_line" -gt 1 ]; then
+                        _fc_lo=$((_fc_line - 12))
+                        [ "$_fc_lo" -lt 1 ] && _fc_lo=1
+                        _fc_rel=$(tail -c "$_fc_win" "$_fc_f" 2>/dev/null | tr -d '\0' 2>/dev/null | sed -n "${_fc_lo},${_fc_line}p" 2>/dev/null | grep -nE "$_fc_lead_pat" 2>/dev/null | grep -v "Kernel panic" | head -n 1 | cut -d: -f1)
+                        case "$_fc_rel" in
+                            ''|*[!0-9]*) ;;
+                            *) _fc_line=$((_fc_lo + _fc_rel - 1)) ;;
+                        esac
+                    fi
+                    ;;
+            esac
+            case "$_fc_line" in ''|*[!0-9]*) continue ;; esac
+            tail -c "$_fc_win" "$_fc_f" 2>/dev/null | tr -d '\0' 2>/dev/null | tail -n +"$_fc_line" | head -n 120
         fi
         return 0
     done
@@ -1071,6 +1103,13 @@ restore_real_uname() {
     [ -n "$_r" ] || { echo "[!] 记录里没有 release"; return 1; }
     _b=$(select_susfs_bin) || return 1
     if "$_b" set_uname "$_r" "${_v:-default}" >/dev/null 2>&1; then
+        _pvd=${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}
+        if [ -e "$_pvd/proc_view" ]; then
+            printf '0\n' > "$_pvd/proc_view" 2>/dev/null || true
+            printf '\n' > "$_pvd/proc_view_release" 2>/dev/null || true
+            printf '\n' > "$_pvd/proc_view_version" 2>/dev/null || true
+        fi
+        rm -f "$STATE/.uname_spoofed" 2>/dev/null
         echo "[i] 已还原为: $_r"
         return 0
     fi
@@ -2195,15 +2234,55 @@ is_detection_app_path() {
 }
 # ---- 兼容性检查 ----
 # 检测环境里是否还有其他隐藏类模块，以及我们哪些开关可能与之互相影响。
+_compat_active_mod() {
+    _cm_dir=${COMPAT_MODULES_DIR:-/data/adb/modules}
+    [ -d "$_cm_dir/$1" ] && [ ! -e "$_cm_dir/$1/disable" ] && [ ! -e "$_cm_dir/$1/remove" ]
+}
+_compat_neozygisk_active() {
+    _cn_dir=${COMPAT_MODULES_DIR:-/data/adb/modules}
+    _cn_data=${COMPAT_NEOZYGISK_DIR:-/data/adb/neozygisk}
+    for _cn_m in "$_cn_dir"/*/; do
+        [ -d "$_cn_m" ] || continue
+        _cn_id=$(basename "$_cn_m")
+        case "$_cn_id" in
+            *neozygisk*|*NeoZygisk*)
+                [ -e "$_cn_m/disable" ] || [ -e "$_cn_m/remove" ] || return 0
+                ;;
+        esac
+    done
+    if [ -d "$_cn_data" ] && ! _compat_active_mod zygisksu; then
+        return 0
+    fi
+    return 1
+}
+_compat_lsposed_active() {
+    _cl_dir=${COMPAT_MODULES_DIR:-/data/adb/modules}
+    for _cl_m in "$_cl_dir"/*/; do
+        [ -d "$_cl_m" ] || continue
+        _cl_id=$(basename "$_cl_m")
+        case "$_cl_id" in
+            *lsposed*|*LSPosed*)
+                [ -e "$_cl_m/disable" ] || [ -e "$_cl_m/remove" ] || return 0
+                ;;
+        esac
+    done
+    return 1
+}
+_compat_held_fd_bypass_on() {
+    _ch_p=${COMPAT_HELD_FD_PARAM:-/sys/module/susfs_guard_lkm/parameters/held_fd_bypass}
+    [ -r "$_ch_p" ] && [ "$(cat "$_ch_p" 2>/dev/null)" = "1" ]
+}
 compat_check() {
+    _cc_mods=${COMPAT_MODULES_DIR:-/data/adb/modules}
+    _cc_neo=${COMPAT_NEOZYGISK_DIR:-/data/adb/neozygisk}
     echo "--- 环境 ---"
     echo "osrelease=$(cat /proc/sys/kernel/osrelease 2>/dev/null)"
-    echo "modules_present=$(ls /data/adb/modules 2>/dev/null | tr '\n' ' ')"
+    echo "modules_present=$(ls "$_cc_mods" 2>/dev/null | tr '\n' ' ')"
 
     echo
     echo "--- 其他隐藏类模块 ---"
     _found=0
-    for _m in /data/adb/modules/*/; do
+    for _m in "$_cc_mods"/*/; do
         [ -d "$_m" ] || continue
         _id=$(basename "$_m")
         [ "$_id" = "susfs_allinone" ] && continue
@@ -2224,8 +2303,33 @@ compat_check() {
 
     echo
     echo "--- 建议 ---"
-    if [ -d /data/adb/neozygisk ] && grep -Eq '^[[:space:]]*/data/adb/*[[:space:]]*(#.*)?$' "$CONFIG/sus_path.txt" 2>/dev/null; then
-        echo "  · 检测到 NeoZygisk 且 sus_path 隐藏了 /data/adb：zygote 重启时可能因 dlopen libzygisk.so ENOENT 循环崩溃，建议移除 /data/adb 或改用 Zygisk Next"
+    _cc_hide_adb=0
+    grep -Eq '^[[:space:]]*/data/adb/*[[:space:]]*(#.*)?$' "$CONFIG/sus_path.txt" 2>/dev/null && _cc_hide_adb=1
+    if [ "$_cc_hide_adb" = "1" ]; then
+        if _compat_neozygisk_active; then
+            echo "  · 检测到 NeoZygisk 且 sus_path 隐藏了 /data/adb：zygote 重启时可能因 dlopen libzygisk.so ENOENT 循环崩溃，建议移除 /data/adb 或改用 Zygisk Next"
+        elif [ -d "$_cc_neo" ] && _compat_active_mod zygisksu; then
+            echo "  · 备注：检测到残留目录 $_cc_neo，但当前启用的是 Zygisk Next（zygisksu），可按需清理该残留目录"
+        fi
+        if _compat_lsposed_active; then
+            if _compat_held_fd_bypass_on; then
+                echo "  · LSPosed + /data/adb：当前 fork LKM 已启用 held_fd_bypass，可兼容 LSPosed 管理器通过 /proc/self/fd 加载 manager.apk"
+            else
+                echo "  · 检测到 LSPosed 且 sus_path 隐藏了 /data/adb：LSPosed v2.x 管理器通过 /proc/self/fd 读取 manager.apk 可能闪退（get manager pkginfo: pkg=null）。建议开启 fork LKM（use_fork_lkm=1），或在 KernelSU 超级用户中为 LSPosed（org.lsposed.manager）关闭「卸载模块」，或移除 /data/adb"
+            fi
+        fi
+    fi
+    if [ "${spoof_uname:-0}" = "1" ]; then
+        _cc_pvd=${PV_PARAM_DIR:-/sys/module/susfs_guard_lkm/parameters}
+        if [ ! -e "$_cc_pvd/proc_view" ]; then
+            echo "  · 检测到 spoof_uname=1 但当前 LKM 无 proc_view 参数（官方或内置版）：uname 与 /proc/version 不一致会被检测为「检测到内核版本欺骗 / 伪装内核」，建议开启 use_fork_lkm=1 并重启"
+        else
+            _cc_pvs=$(cat "$_cc_pvd/proc_view_status" 2>/dev/null)
+            case "$_cc_pvs" in
+                *"enabled=1"*) ;;
+                *) echo "  · 检测到 spoof_uname=1 但 proc_view 未生效（${_cc_pvs:-unknown}）：请开启 proc_view=1 并重新应用，以免 /proc/version 与 uname 不一致被报「伪装内核」" ;;
+            esac
+        fi
     fi
     [ "${replace_rules:-0}" = "2" ] && echo "  · replace_rules=2：会清空其他模块写入的 sus_path，除非确有需要建议改 0"
     [ "${auto_try_umount:-0}" = "1" ] && [ "$_found" -gt 0 ] && echo "  · 存在其他隐藏模块时，auto_try_umount 建议关掉再排查"
@@ -2598,9 +2702,15 @@ doctor_scan() {
                 *",$_ds_p,"*) _ds_note "WARN" "sus_path 重复条目: $_ds_p"; _ds_bad=$((_ds_bad + 1)); continue ;;
             esac
             _ds_seen="$_ds_seen,$_ds_p"
-            if [ "$_ds_p" = "/data/adb" ] && [ -d /data/adb/neozygisk ]; then
-                _ds_note "WARN" "检测到 NeoZygisk 且隐藏了 /data/adb（zygote 重启时可能触发 libzygisk.so ENOENT 循环崩溃）"
-                _ds_bad=$((_ds_bad + 1))
+            if [ "$_ds_p" = "/data/adb" ]; then
+                if _compat_neozygisk_active; then
+                    _ds_note "WARN" "检测到 NeoZygisk 且隐藏了 /data/adb（zygote 重启时可能触发 libzygisk.so ENOENT 循环崩溃）"
+                    _ds_bad=$((_ds_bad + 1))
+                fi
+                if _compat_lsposed_active && ! _compat_held_fd_bypass_on; then
+                    _ds_note "WARN" "检测到 LSPosed 且隐藏了 /data/adb（未启用 fork LKM held_fd_bypass；管理器可能因 /proc/self/fd 读取 manager.apk 失败而闪退，可开 use_fork_lkm=1 或在 KernelSU 对 LSPosed 关闭卸载模块）"
+                    _ds_bad=$((_ds_bad + 1))
+                fi
             fi
             if [ ! -e "$_ds_p" ]; then
                 _ds_note "MISS" "sus_path 路径不存在: $_ds_p（临时路径请用 sus_path_loop.txt）"
@@ -3065,6 +3175,8 @@ apply_proc_view() {
     if [ "$_pvw" = "1" ]; then
         _pvr=${spoof_uname_release:-}
         _pvv=${spoof_uname_version:-}
+        [ "$_pvr" = "default" ] && _pvr=""
+        [ "$_pvv" = "default" ] && _pvv=""
         if [ -z "$_pvr" ] && [ -z "$_pvv" ]; then
             echo "[i] proc_view=1 但未配置伪装内核（spoof_uname_release/version 为空），跳过"
             return 0
@@ -3080,22 +3192,36 @@ apply_proc_view() {
         elif [ "${spoof_uname:-0}" != "1" ] && [ "$(cat "$_pvd/proc_view" 2>/dev/null)" != "1" ]; then
             save_real_uname force
         fi
-        # 长度上限与改写层一致（PV_RW_ARG-1）：超长的值会被截断或丢弃，必须当场报错而不是假装成功
-        if [ "${#_pvr}" -gt 95 ] || [ "${#_pvv}" -gt 95 ]; then
-            echo "[!] proc_view 目标值过长（release=${#_pvr} version=${#_pvv}，上限 95）"
+        # 长度上限与内核 utsname 一致（SUSFS_UNAME_LEN - 1 = 64）：超长时 uname(2) 会截断，
+        # 若 /proc 保留更长串反而制造不一致，必须当场报错。
+        if [ "${#_pvr}" -gt 64 ] || [ "${#_pvv}" -gt 64 ]; then
+            echo "[!] proc_view 目标值过长（release=${#_pvr} version=${#_pvv}，上限 64，与 utsname 一致）"
             return 1
         fi
-        # 已开启时先关掉再改目标：避免改写线程读到半新半旧的字符串（内核侧 M3）
-        if [ "$(cat "$_pvd/proc_view" 2>/dev/null)" = "1" ]; then
+        # 若已启用且目标值完全一致（例如 set_uname 已自动同步），跳过无谓的 0->重写->1 重载
+        _pvcur=$(cat "$_pvd/proc_view" 2>/dev/null)
+        case "$_pvcur" in 1|Y|y) _pvcur=1 ;; 0|N|n) _pvcur=0 ;; esac
+        if [ "$_pvcur" = "1" ]; then
+            _pvcur_rel=$(cat "$_pvd/proc_view_release" 2>/dev/null)
+            _pvcur_ver=$(cat "$_pvd/proc_view_version" 2>/dev/null)
+            if [ "$_pvcur_rel" = "$_pvr" ] && [ "$_pvcur_ver" = "$_pvv" ]; then
+                echo "[i] proc_view 已与目标一致，跳过重复重载"
+                return 0
+            fi
+            # 已开启且目标已变时先关掉再改目标：避免改写线程读到半新半旧的字符串（内核侧 M3）
             printf '%s\n' 0 > "$_pvd/proc_view" 2>/dev/null || true
         fi
         if [ -n "$_pvr" ]; then
             { printf "%s\n" "$_pvr" > "$_pvd/proc_view_release"; } 2>/dev/null || { echo "[!] 写 proc_view_release 失败"; return 1; }
             [ "$(cat "$_pvd/proc_view_release" 2>/dev/null)" = "$_pvr" ] || { echo "[!] proc_view_release 回读不一致（可能被截断）"; return 1; }
+        else
+            printf '\n' > "$_pvd/proc_view_release" 2>/dev/null || true
         fi
         if [ -n "$_pvv" ]; then
             { printf "%s\n" "$_pvv" > "$_pvd/proc_view_version"; } 2>/dev/null || { echo "[!] 写 proc_view_version 失败"; return 1; }
             [ "$(cat "$_pvd/proc_view_version" 2>/dev/null)" = "$_pvv" ] || { echo "[!] proc_view_version 回读不一致"; return 1; }
+        else
+            printf '\n' > "$_pvd/proc_view_version" 2>/dev/null || true
         fi
     fi
     if [ "$_pvw" = "0" ]; then

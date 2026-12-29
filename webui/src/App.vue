@@ -10,6 +10,7 @@ import StatusTab from "./components/StatusTab.vue";
 import { hasKsu } from "./bridge";
 import { t } from "./i18n";
 import { clearBanner, closeWizard, openWizard, pillKind, refreshStatus, state, withBusy } from "./store";
+import { activeTheme } from "./theme";
 
 const WIZARD_KEY = "wizard_done_v1";
 function readWizardFlag(): boolean {
@@ -60,9 +61,20 @@ function tabFromHash(): TabId {
 }
 
 const current = computed(() => TABS.find((x) => x.id === tab.value)?.comp);
-const isChristmas = computed(() => {
+const holidayBadge = computed(() => {
+  if (activeTheme.value === "newyear") {
+    return { cls: "ny-tag", key: "app.newyear" };
+  }
   const now = new Date();
-  return now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26;
+  const m = now.getMonth();
+  const d = now.getDate();
+  if (m === 11 && d >= 24 && d <= 26) {
+    return { cls: "xmas-tag", key: "app.christmas" };
+  }
+  if ((m === 11 && d === 31) || (m === 0 && d <= 3)) {
+    return { cls: "ny-tag", key: "app.newyear" };
+  }
+  return null;
 });
 const noKsu = ref(!hasKsu());
 const pillClass = computed(() => {
@@ -131,7 +143,7 @@ onMounted(async () => {
     <header class="topbar">
       <div class="brand-text">
         <h1>LKM SUSFS管理器</h1>
-        <p>{{ t("app.subtitle") }}<span v-if="isChristmas" class="xmas-tag">{{ t("app.christmas") }}</span></p>
+        <p>{{ t("app.subtitle") }}<span v-if="holidayBadge" :class="holidayBadge.cls">{{ t(holidayBadge.key) }}</span></p>
       </div>
       <div :class="pillClass"><i class="pill-dot" aria-hidden="true" />{{ pillText }}</div>
     </header>

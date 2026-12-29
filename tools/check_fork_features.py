@@ -12,7 +12,7 @@ BASE = Path(__file__).resolve().parent.parent
 KMIS = ["android12-5.10","android13-5.10","android13-5.15","android14-5.15",
         "android14-6.1","android15-6.6","android16-6.12","android17-6.18"]
 # 每层一个特征串：参数名以 __param_ 前缀出现在 .ko 的符号/字符串表里
-FEATURES = ["__param_kernel_bl_hide", "__param_prop_spoof", "__param_proc_view"]
+FEATURES = ["__param_kernel_bl_hide", "__param_prop_spoof", "__param_proc_view", "__param_held_fd_bypass"]
 
 
 def strings_of(blob: bytes) -> str:
@@ -65,7 +65,7 @@ def main() -> int:
         for b in bad:
             print("  " + b)
         return 1 if strict else 0
-    print(f"OK: {len(KMIS)} 套 fork KO 均含 kernel_bl_hide / prop_spoof / proc_view")
+    print(f"OK: {len(KMIS)} 套 fork KO 均含 kernel_bl_hide / prop_spoof / proc_view / held_fd_bypass")
     return 0
 
 

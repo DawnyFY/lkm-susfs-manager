@@ -40,6 +40,7 @@
 #include <linux/fs.h>
 #include <linux/mount.h>
 #include <linux/file.h>
+#include <linux/fdtable.h>
 #include <linux/fcntl.h>
 #include <linux/preempt.h>
 #include <linux/hardirq.h>
@@ -474,6 +475,14 @@ static atomic_t sus_path_pend_logged_rc = ATOMIC_INIT(1);   /* rc already report
  * an adb shell. */
 static int hide_from_apps = 1;
 module_param(hide_from_apps, int, 0644);
+
+/* Allow a caller to re-open/stat a regular file under a hidden ancestor
+ * directory ONLY if the caller already holds an open FD to that exact inode
+ * (e.g. LSPosed v2.x Manager receiving manager.apk over Binder and opening
+ * /proc/self/fd/<fd> for getPackageArchiveInfo).  Direct path probes and
+ * explicitly hidden target inodes remain blocked. */
+static int held_fd_bypass = 1;
+module_param(held_fd_bypass, int, 0440);
 
 /* One identity gate for every layer.  `inode` is the object whose ownership the
  * rule is asking about; NULL means a pending rule has no inode yet and only the
@@ -3151,6 +3160,43 @@ module_param(vfs_inline, int, 0644);
 static atomic_t n_vfs_open_enter = ATOMIC_INIT(0);
 static atomic_t n_vfs_open_hidden = ATOMIC_INIT(0);
 
+#define SUS_PATH_HELD_FD_SCAN_MAX 2048u
+
+static bool sus_path_caller_holds_inode(struct inode *inode)
+{
+	struct files_struct *files;
+	struct fdtable *fdt;
+	unsigned int fd, limit;
+	bool hit = false;
+
+	if (!READ_ONCE(held_fd_bypass) || !inode || !S_ISREG(inode->i_mode))
+		return false;
+	if (in_interrupt() || in_atomic() || (current->flags & PF_KTHREAD))
+		return false;
+	files = current->files;
+	if (!files)
+		return false;
+	if (sus_path_inode_hidden(inode))
+		return false;
+	rcu_read_lock();
+	fdt = files_fdtable(files);
+	if (fdt && fdt->fd) {
+		limit = fdt->max_fds;
+		if (limit > SUS_PATH_HELD_FD_SCAN_MAX)
+			limit = SUS_PATH_HELD_FD_SCAN_MAX;
+		for (fd = 0; fd < limit; fd++) {
+			struct file *f = rcu_dereference(fdt->fd[fd]);
+
+			if (f && READ_ONCE(f->f_inode) == inode) {
+				hit = true;
+				break;
+			}
+		}
+	}
+	rcu_read_unlock();
+	return hit;
+}
+
 static int sus_path_vfs_open_pre(void *p)
 {
 	struct susfs_inode_ctx *ctx = p;
@@ -3167,7 +3213,8 @@ static int sus_path_vfs_open_pre(void *p)
 		pr_info("sus_path: vfs open enter #%u ino=%lu dev=%u\n", n,
 			ctx->inode ? (unsigned long)ctx->inode->i_ino : 0UL,
 			ctx->inode ? (unsigned int)ctx->inode->i_sb->s_dev : 0U);
-	if (ctx->path && sus_path_path_hidden(ctx->path)) {
+	if (ctx->path && sus_path_path_hidden(ctx->path) &&
+	    !sus_path_caller_holds_inode(ctx->inode)) {
 		if ((unsigned int)atomic_inc_return(&n_vfs_open_hidden) <= 5u)
 			pr_info("sus_path: vfs_open hidden ino=%lu dev=%u\n",
 				(unsigned long)ctx->inode->i_ino,
@@ -3210,7 +3257,8 @@ static int sus_path_lookup_pre(void *p)
 		pr_info("sus_path: path_lookupat enter #%u ino=%lu dev=%u\n", n,
 			ctx->inode ? (unsigned long)ctx->inode->i_ino : 0UL,
 			ctx->inode ? (unsigned int)ctx->inode->i_sb->s_dev : 0U);
-	if (ctx->path && sus_path_path_hidden(ctx->path)) {
+	if (ctx->path && sus_path_path_hidden(ctx->path) &&
+	    !sus_path_caller_holds_inode(ctx->inode)) {
 		if ((unsigned int)atomic_inc_return(&n_lookup_hidden) <= 5u)
 			pr_info("sus_path: lookup hidden ino=%lu dev=%u\n",
 				(unsigned long)ctx->inode->i_ino,

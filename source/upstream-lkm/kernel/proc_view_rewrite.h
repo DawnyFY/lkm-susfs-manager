@@ -88,20 +88,54 @@ static inline int pv_rewrite_version_line(char *buf, size_t len, size_t cap,
     memcpy(buf + head_len, rel_buf, rlen);
     buf[n] = 0;
 
-    /* 可选：替换版本段（只在括号组存在且看着不像编译器信息时） */
+    /* 可选：替换版本段
+     * - 真实 Linux/Android banner: Linux version <rel> (<by>@<host>) (<compiler...>) <uts.version>\n
+     *   保留所有括号组（构建者/编译器信息），替换最后一个 ')' 后的 <uts.version> 段；
+     * - 经典形状: Linux version <rel> (<version>) <machine>\n
+     *   仅在单组括号且不像编译器信息时替换括号内内容。 */
     if (vlen) {
-        const char *op = pv_rw_find(buf + head_len + rlen, n - head_len - rlen, '(');
-        const char *cp = op ? pv_rw_find(op + 1, n - (size_t)(op + 1 - buf), ')') : NULL;
-        if (op && cp) {
+        const char *scan = buf + head_len + rlen;
+        size_t slen = n - head_len - rlen;
+        const char *op = pv_rw_find(scan, slen, '(');
+        const char *first_cp = op ? pv_rw_find(op + 1, n - (size_t)(op + 1 - buf), ')') : NULL;
+        if (op && first_cp) {
+            const char *last_cp = first_cp;
+            const char *p;
             int compilerish = 0;
-            inner = (size_t)(cp - op) - 1;
+
+            inner = (size_t)(first_cp - op) - 1;
             for (k = 0; k + 1 < inner; k++) {
                 if (!strncmp(op + 1 + k, "clang", 5) || !strncmp(op + 1 + k, "gcc", 3) ||
                     op[1 + k] == '@') { compilerish = 1; break; }
             }
-            if (!compilerish) {
+            for (p = first_cp + 1; (size_t)(p - buf) < n; p++) {
+                if (*p == ')')
+                    last_cp = p;
+            }
+            if (compilerish || last_cp != first_cp) {
+                const char *ver_start = last_cp + 1;
+                const char *ver_end;
+
+                while ((size_t)(ver_start - buf) < n && *ver_start == ' ')
+                    ver_start++;
+                ver_end = ver_start;
+                while ((size_t)(ver_end - buf) < n && *ver_end && *ver_end != '\n')
+                    ver_end++;
+                if ((size_t)(ver_start - buf) < n &&
+                    (ver_end > ver_start || ver_start > last_cp + 1)) {
+                    size_t a = (size_t)(ver_start - buf);
+                    size_t b = (size_t)(ver_end - buf);
+                    size_t nn = a + vlen + (n - b);
+                    if (nn + 1 > cap)
+                        return -ENOSPC;
+                    memmove(buf + a + vlen, buf + b, n - b);
+                    memcpy(buf + a, ver_buf, vlen);
+                    n = nn;
+                    buf[n] = 0;
+                }
+            } else {
                 size_t a = (size_t)(op - buf);
-                size_t b = (size_t)(cp + 1 - buf);
+                size_t b = (size_t)(first_cp + 1 - buf);
                 size_t nn = a + 1 + vlen + 1 + (n - b);
                 if (nn + 1 > cap)
                     return -ENOSPC;

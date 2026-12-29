@@ -59,10 +59,65 @@ FP=$(_pstore_fingerprint 2>/dev/null)
 printf '%s\n' "$FP" > "$MOD/state/crash_ack"
 chk "ack 之后不再判定" "$(pstore_crash_suspect && echo suspect || echo clear)" "clear"
 
+# panic_on_oops=1：尾部 "Kernel panic - not syncing: Oops ..." 不能遮住前面的 CFI failure / Call trace
+rm -f "$PS_DIR"/* "$MOD/state/crash_ack"
+_PC_DONE=0
+cat > "$PS_DIR/console-ramoops-0" <<'DUMP'
+[    1.724364] CFI failure at do_one_initcall+0xd4/0x374 (target: init_module+0x0/0xe34 [generic_pid_guard]; expected type: 0x36b1c5a6)
+[    1.726037] Internal error: Oops - CFI: 00000000f2008233 [#1] PREEMPT SMP
+[    1.726707] Modules linked in: generic_pid_guard(OE+)
+[    1.731111] pc : do_one_initcall+0xd4/0x374
+[    1.740439] Call trace:
+[    1.740761]  do_one_initcall+0xd4/0x374
+[    1.746205] Kernel panic - not syncing: Oops - CFI: Fatal exception
+DUMP
+chk "panic_on_oops 尾部不遮蔽 CFI 归属" "$(pstore_crash_suspect && echo suspect || echo clear)" "suspect"
+
+# 外部 Oops + panic_on_oops=1 尾部：仍判定为 external 且能提取出错函数
+rm -f "$PS_DIR"/*
+_PC_DONE=0
+cat > "$PS_DIR/console-ramoops-0" <<'DUMP'
+[  142.060000] Unable to handle kernel NULL pointer dereference at virtual address 0000000000000028
+[  142.060000] Internal error: Oops: 0000000096000005 [#1] PREEMPT SMP
+[  142.060000] Modules linked in: susfs_guard_lkm(O) zram zsmalloc
+[  142.060000] pc : stat_readable_show+0xb4/0x67c [zram]
+[  142.060000] Call trace:
+[  142.060000]  stat_readable_show+0xb4/0x67c [zram]
+[  142.065000] Kernel panic - not syncing: Oops: Fatal exception
+DUMP
+chk "panic_on_oops 外部崩溃仍不算自己" "$(pstore_crash_suspect && echo suspect || echo clear)" "clear"
+chk "panic_on_oops 外部崩溃仍可取函数名" "$(pstore_crash_foreign)" "stat_readable_show"
+
 # 干净设备：没有任何转储
 rm -f "$PS_DIR"/*
+_PC_DONE=0
 chk "无转储时不判定" "$(pstore_crash_suspect && echo suspect || echo clear)" "clear"
 chk "无转储时无外部崩溃" "$(pstore_crash_foreign)" ""
+
+# 含 NUL 字节的 ramoops：不能因 grep 把文件判成 binary 而静默丢弃
+rm -f "$PS_DIR"/*
+_PC_DONE=0
+printf '\0\0[    1.724364] CFI failure at do_one_initcall+0xd4/0x374 (target: init_module+0x0/0xe34 [generic_pid_guard]; expected type: 0x36b1c5a6)\n[    1.726037] Internal error: Oops - CFI: 00000000f2008233 [#1] PREEMPT SMP\n[    1.726707] Modules linked in: generic_pid_guard(OE+)\n[    1.740439] Call trace:\n[    1.740761]  do_one_initcall+0xd4/0x374\n[    1.746205] Kernel panic - not syncing: Oops - CFI: Fatal exception\n' > "$PS_DIR/console-ramoops-0"
+chk "含 NUL 的 ramoops 仍能提取上下文" "$([ -n "$(pstore_fault_context "$PS_DIR/console-ramoops-0")" ] && echo non_empty || echo empty)" "non_empty"
+chk "含 NUL 的 ramoops 仍能归属本模块" "$(pstore_crash_suspect && echo suspect || echo clear)" "suspect"
+
+# 5.10/5.15 LLVM CFI 4 行崩溃头：CFI failure 与 Internal error 间夹着 cut here / kernel BUG
+rm -f "$PS_DIR"/*
+_PC_DONE=0
+cat > "$PS_DIR/console-ramoops-0" <<'DUMP'
+[   12.001000] CFI failure (target: 0xffffffc010234568 [susfs_guard_lkm]):
+[   12.001100] ------------[ cut here ]------------
+[   12.001200] kernel BUG at kernel/cfi.c:47!
+[   12.001300] Internal error: Oops - BUG: 0 [#1] PREEMPT SMP
+[   12.001400] Modules linked in: susfs_guard_lkm(O)
+[   12.001500] pc : __cfi_slowpath_diag+0x120/0x180
+[   12.001600] Call trace:
+[   12.001700]  __cfi_slowpath_diag+0x120/0x180
+[   12.001800] Kernel panic - not syncing: Oops - BUG: Fatal exception
+DUMP
+chk "5.10 CFI 4 行头保留 CFI failure 行" "$(pstore_fault_context "$PS_DIR/console-ramoops-0" | grep -c 'CFI failure')" "1"
+chk "5.10 CFI 4 行头正确归属本模块" "$(pstore_crash_suspect && echo suspect || echo clear)" "suspect"
+chk "5.10 CFI 4 行头不算外部崩溃" "$([ -z "$(pstore_crash_foreign)" ] && echo empty || echo has)" "empty"
 
 rm -rf "$TMP"
 [ "$fail" = 0 ] && echo "ALL PASS" || echo "HAS FAILURE"

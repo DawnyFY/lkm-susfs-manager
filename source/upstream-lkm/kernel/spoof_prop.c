@@ -17,13 +17,17 @@
 #include "spoof_prop.h"
 #include "symbol_resolver.h"
 
+#ifndef __nocfi
+#define __nocfi
+#endif
+
 /* 这一层用到的内核符号并非所有 GKI 都提供：6.6 android15 的 filp_open 不在模块可解析表里，
  * kernel_read 被保护。直接引用它们会让整个模块加载失败，所以在 init 时用 kallsyms 自查，
  * 缺一个就整层自我禁用 —— 一份通用 .ko 因此能在 5.10~6.18 任意内核上加载。 */
-/* 类型必须来自内核自己的声明，不能手写：kCFI 对间接调用做原型哈希校验，手写的
- * int 与内核的 fgf_t（unsigned int）哈希不同，调用处会直接 trap（真机与 QEMU 均实测
- * 到 "CFI failure ... target: pagecache_get_page"）。typeof() 不产生符号引用，
- * 因此仍然只靠 kallsyms 解析地址，不会有未导出符号的加载问题。 */
+/* 类型必须来自内核自己的声明，不能手写：typeof() 不产生符号引用，因此仍然只靠 kallsyms
+ * 解析地址，不会有未导出符号的加载问题。运行时解析的内核函数指针必须经 __nocfi noinline
+ * 包装调用：5.10/5.15 LLVM CFI 会校验 vmlinux::__cfi_check 跳表（未取地址的符号不在表内，
+ * 一调即 panic），6.1+ kCFI 也会在 OEM/魔改内核缺前导哈希时 trap。 */
 static typeof(filp_open) *fn_filp_open;
 static typeof(filp_close) *fn_filp_close;
 static typeof(kernel_read) *fn_kernel_read;
@@ -42,10 +46,46 @@ static int spoof_prop_resolve(void);
 #define SP_LOG(fmt, ...) pr_info("susfs_guard_lkm: spoof_prop: " fmt, ##__VA_ARGS__)
 #define SP_WARN(fmt, ...) pr_warn("susfs_guard_lkm: spoof_prop: " fmt, ##__VA_ARGS__)
 
-#define open_file(path)		fn_filp_open((path), O_RDONLY, 0)
-#define close_file(f)		fn_filp_close((f), NULL)
-#define read_file(f, b, n, p)	fn_kernel_read((f), (b), (n), (p))
-#define get_page_fast(map, idx)	fn_pagecache_get_page((map), (idx), 0, GFP_KERNEL)
+static __nocfi noinline struct file *sp_call_filp_open(const char *path, int flags, umode_t mode)
+{
+	return fn_filp_open(path, flags, mode);
+}
+
+static __nocfi noinline int sp_call_filp_close(struct file *filp, fl_owner_t id)
+{
+	return fn_filp_close(filp, id);
+}
+
+static __nocfi noinline ssize_t sp_call_kernel_read(struct file *file, void *buf,
+						    size_t count, loff_t *pos)
+{
+	return fn_kernel_read(file, buf, count, pos);
+}
+
+static __nocfi noinline struct page *sp_call_get_page_fast(struct address_space *mapping,
+							   pgoff_t index)
+{
+	return fn_pagecache_get_page(mapping, index, 0, GFP_KERNEL);
+}
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
+static __nocfi noinline void sp_call_folio_put(struct folio *f)
+{
+	fn_folio_put(f);
+}
+#endif
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0)
+static __nocfi noinline void sp_call_page_put(struct page *pg)
+{
+	fn_page_put(pg);
+}
+#endif
+
+#define open_file(path)		sp_call_filp_open((path), O_RDONLY, 0)
+#define close_file(f)		sp_call_filp_close((f), NULL)
+#define read_file(f, b, n, p)	sp_call_kernel_read((f), (b), (n), (p))
+#define get_page_fast(map, idx)	sp_call_get_page_fast((map), (idx))
 
 /* put_page() is inline and expands to a version-specific helper, so the layer drops the page
  * through whichever symbol this kernel actually exports. */
@@ -60,11 +100,12 @@ static void drop_page(struct page *pg)
 	struct folio *f = page_folio(pg);
 
 	if (folio_ref_sub_and_test(f, 1) && fn_folio_put)
-		fn_folio_put(f);
+		sp_call_folio_put(f);
 	return;
 #else
+	pg = compound_head(pg);
 	if (page_ref_dec_and_test(pg) && fn_page_put)
-		fn_page_put(pg);
+		sp_call_page_put(pg);
 	return;
 #endif
 }

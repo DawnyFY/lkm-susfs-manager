@@ -6,13 +6,13 @@
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 expect=[$3] got=[$2]"; fail=$((fail+1)); fi; }
 
-# 提取快速路径块（从 "# 0. 快速路径" 到块尾的 fi）
-BLK=$(awk '/^# 0\. 快速路径/,/^fi$/ ' module/apply.sh)
-ok "快速路径存在" "$(echo "$BLK" | grep -c '配置未变')" "1"
+# 提取快速路径块（从条件 if 到块尾的 fi）
+BLK=$(awk '/^if \[ -n "\$_ap_digest"/,/^fi$/' module/apply.sh)
+ok "快速路径存在" "$(echo "$BLK" | grep -cF '跳过重复下发')" "1"
 ok "快速路径写回运行中描述" "$(echo "$BLK" | grep -c 'set_description "✅ 运行中')" "1"
 ok "快速路径用持久化 KMI（不依赖未赋值的 \$KMI）" "$(echo "$BLK" | grep -c 'STATE/.kmi')" "1"
-CNT=$(printf %s "$BLK" | grep -cF '"$_fp_kmi"')
-ok "快速路径用 _fp_kmi 调 pid_guard" "$CNT" "1"
+CNT=$(printf %s "$BLK" | grep -cF '_ap_run_pid_guard "$_fp_kmi"')
+ok "快速路径用 _fp_kmi 调 pid_guard" "$CNT" "2"
 
 # 完整路径必须持久化 KMI/VERSION，否则快速路径只能拿到 unknown
 ok "完整路径持久化 KMI" "$(grep -c 'STATE/.kmi' module/apply.sh)" "2"
@@ -31,3 +31,4 @@ rm -rf "$M"
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ] && echo "ALL PASS" || echo "HAS FAILURE"
+exit "$fail"

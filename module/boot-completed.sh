@@ -9,15 +9,26 @@ clear_stale_state_on_upgrade
 _bc_ensure_pid_guard() {
     [ -f "$CONFIG/pid_guard.conf" ] || return 0
     [ "$(conf_get enabled "$CONFIG/pid_guard.conf" 2>/dev/null)" = "1" ] || return 0
-    [ -d /sys/module/generic_pid_guard ] && return 0
-    _bc_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+    if [ -d /sys/module/generic_pid_guard ]; then
+        rm -f "$STATE/pid_guard.loading" 2>/dev/null
+        return 0
+    fi
+    _bc_kmi=""
+    _bc_fk=$(cfg_get force_kmi "" 2>/dev/null)
+    case "$_bc_fk" in *[!A-Za-z0-9._-]*) _bc_fk="" ;; esac
+    if [ -n "$_bc_fk" ] && [ -s "$MODDIR/lib/pid_guard/$_bc_fk/generic_pid_guard.ko" ]; then
+        _bc_kmi="$_bc_fk"
+    fi
+    [ -n "$_bc_kmi" ] || _bc_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
     if [ -z "$_bc_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
         . "$MODDIR/kmi.sh"
         _bc_rel=$(real_kernel_release 2>/dev/null)
         [ -n "$_bc_rel" ] || _bc_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         _bc_kmi=$(select_kmi "$_bc_rel" "$MODDIR" 2>/dev/null) || _bc_kmi=""
     fi
-    sh "$MODDIR/pid_guard.sh" "${_bc_kmi:-unknown}" >/dev/null 2>&1 || true
+    if sh "$MODDIR/pid_guard.sh" "${_bc_kmi:-unknown}" >/dev/null 2>&1 && [ -d /sys/module/generic_pid_guard ]; then
+        rm -f "$STATE/pid_guard.loading" 2>/dev/null
+    fi
 }
 
 if ! boot_gate_ok; then

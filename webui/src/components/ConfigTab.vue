@@ -110,6 +110,9 @@ function isOn(key: string): boolean {
 }
 function setOn(key: string, v: boolean): void {
   cfg[key] = v ? "1" : "0";
+  if (key === "spoof_uname") {
+    cfg.proc_view = v ? "1" : "0";
+  }
 }
 
 type AppListKey = "priority_uid_filter" | "hidden_apps";
@@ -616,6 +619,9 @@ async function doReset(): Promise<void> {
           <span>{{ t("config.spoof_uname") }}</span>
           <span class="switch"><input type="checkbox" :checked="isOn('spoof_uname')" @change="setOn('spoof_uname', ($event.target as HTMLInputElement).checked)" /><i /></span>
         </label>
+        <p v-if="isOn('spoof_uname') && !isOn('use_fork_lkm')" class="hint" data-testid="spoof-uname-fork-warn">
+          {{ t("config.spoof_uname.fork_warn") }}
+        </p>
         <div class="field" :class="{ dimmed: !isOn('spoof_uname') }">
           <label>{{ t("config.spoof_uname_release") }}</label>
           <input v-model="cfg.spoof_uname_release" type="text" placeholder="6.6.99-custom" />

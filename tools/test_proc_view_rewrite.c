@@ -28,8 +28,9 @@ int main(void)
     n = pv_rewrite_version_line(buf, strlen(real), sizeof(buf), "5.99.0-android99-8-gdeadbeef", classic);
     expect("形状1 release 已替换", strstr(buf, "5.99.0-android99-8-gdeadbeef") != NULL);
     expect("形状1 原 release 消失", strstr(buf, "6.6.77-android15") == NULL);
-    expect("形状1 尾部保留（SMP PREEMPT 与构建时间）",
-           strstr(buf, "#6 SMP PREEMPT Sat Nov 28 22:10:34 CST 2026") != NULL);
+    expect("形状1 尾部 version 已替换为目标值",
+           strstr(buf, "#6 SMP PREEMPT Sat Nov 28 22:10:34 CST 2026") == NULL &&
+           strstr(buf, classic) != NULL);
     expect("形状1 编译器信息保留", strstr(buf, "Ubuntu clang version 18.1.3") != NULL);
     expect("形状1 返回值与内容长度一致", n == (int)strlen(buf));
 

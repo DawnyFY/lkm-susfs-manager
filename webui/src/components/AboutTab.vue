@@ -82,6 +82,9 @@ async function toggleStats(v: boolean): Promise<void> {
           <button :class="['btn', 'small', { primary: theme === 'warm' }]" type="button" @click="pickTheme('warm')">
             {{ t("about.theme.warm") }}
           </button>
+          <button :class="['btn', 'small', { primary: theme === 'newyear' }]" type="button" @click="pickTheme('newyear')">
+            {{ t("about.theme.newyear") }}
+          </button>
         </div>
       </div>
       <div class="row">

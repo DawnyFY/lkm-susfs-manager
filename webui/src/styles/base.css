@@ -84,6 +84,45 @@ html[data-theme="warm"] {
   --ghost-border: var(--line-strong);
 }
 
+/* ---------------- 元旦红金（newyear） ---------------- */
+html[data-theme="newyear"] {
+  color-scheme: light dark;
+  --bg: #faf5f2;
+  --card: #ffffff;
+  --card-2: #fdf6f3;
+  --line: rgba(185, 28, 46, 0.1);
+  --line-strong: rgba(185, 28, 46, 0.2);
+  --text: #231416;
+  --text-2: #6b4c50;
+  --text-3: #8c6b6f;
+  --accent: #c81e3a;
+  --accent-soft: rgba(200, 30, 58, 0.1);
+  --accent-border: rgba(200, 30, 58, 0.34);
+  --gold: #c98a2c;
+  --gold-soft: rgba(201, 138, 44, 0.14);
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #be123c;
+
+  --radius: 20px;
+  --radius-sm: 12px;
+  --stat-radius: 16px;
+  --btn-radius: 14px;
+  --tabs-radius: 16px;
+  --tab-radius: 12px;
+  --shadow: 0 1px 2px rgba(136, 19, 55, 0.04), 0 8px 22px rgba(185, 28, 46, 0.06);
+  --shadow-primary: 0 6px 16px rgba(200, 30, 58, 0.28);
+  --tabs-bg: rgba(255, 248, 245, 0.92);
+  --stat-bg: #ffffff;
+  --switch-w: 46px;
+  --switch-h: 27px;
+  --switch-knob: 21px;
+  --primary-bg: linear-gradient(135deg, #d62839 0%, #b51733 100%);
+  --primary-fg: #fffaf5;
+  --primary-border: rgba(201, 138, 44, 0.5);
+  --ghost-border: rgba(200, 30, 58, 0.18);
+}
+
 @media (prefers-color-scheme: dark) {
   html[data-theme="cool"] {
     --bg: #08090c;
@@ -116,6 +155,28 @@ html[data-theme="warm"] {
     --primary-fg: #101012;
     --primary-border: #ececea;
     --tabs-bg: rgba(22, 22, 26, 0.84);
+  }
+  html[data-theme="newyear"] {
+    --bg: #120a0b;
+    --card: #1c1113;
+    --card-2: #26171a;
+    --line: rgba(244, 185, 114, 0.12);
+    --line-strong: rgba(244, 185, 114, 0.24);
+    --text: #f7ece8;
+    --text-2: #c9adb0;
+    --text-3: #99797d;
+    --accent: #f0485e;
+    --accent-soft: rgba(240, 72, 94, 0.16);
+    --accent-border: rgba(240, 72, 94, 0.42);
+    --gold: #f0b85b;
+    --gold-soft: rgba(240, 184, 91, 0.16);
+    --stat-bg: #221417;
+    --tabs-bg: rgba(28, 17, 19, 0.92);
+    --shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+    --primary-bg: linear-gradient(135deg, #e0344b 0%, #b81d38 100%);
+    --primary-fg: #fffaf5;
+    --primary-border: rgba(240, 184, 91, 0.42);
+    --ghost-border: rgba(244, 185, 114, 0.22);
   }
 }
 
@@ -205,6 +266,27 @@ body {
     color: #ff8fa3;
     background: rgba(255, 143, 163, 0.14);
     border-color: rgba(255, 143, 163, 0.3);
+  }
+}
+
+.ny-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+  color: #a3162d;
+  background: linear-gradient(135deg, rgba(200, 30, 58, 0.12) 0%, rgba(201, 138, 44, 0.18) 100%);
+  border: 1px solid rgba(201, 138, 44, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ny-tag {
+    color: #ffd38a;
+    background: linear-gradient(135deg, rgba(240, 72, 94, 0.2) 0%, rgba(240, 184, 91, 0.18) 100%);
+    border-color: rgba(240, 184, 91, 0.42);
   }
 }
 
@@ -337,6 +419,11 @@ body {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
+html[data-theme="newyear"] .tab.active {
+  color: var(--accent);
+  box-shadow: 0 1px 4px rgba(200, 30, 58, 0.14);
+}
+
 /* ---------------- 卡片 ---------------- */
 .card {
   min-width: 0;
@@ -447,6 +534,21 @@ html[data-theme="cool"] .hero::before {
   pointer-events: none;
 }
 
+/* 元旦红金：顶部金线与暖红晨光 */
+html[data-theme="newyear"] .hero {
+  border-top: 2px solid var(--gold);
+}
+
+html[data-theme="newyear"] .hero::before {
+  content: "";
+  position: absolute;
+  inset: -35% -10% 35% 15%;
+  background:
+    radial-gradient(55% 65% at 82% 8%, rgba(201, 138, 44, 0.2), transparent 68%),
+    radial-gradient(60% 60% at 20% 12%, rgba(200, 30, 58, 0.14), transparent 70%);
+  pointer-events: none;
+}
+
 .hero > * {
   position: relative;
 }
@@ -485,6 +587,10 @@ html[data-theme="warm"] .chip {
   color: var(--text-2);
   border: 1px solid var(--line);
   font-weight: 500;
+}
+
+html[data-theme="newyear"] .chip {
+  border: 1px solid rgba(201, 138, 44, 0.32);
 }
 
 .chip.lkm {
@@ -558,6 +664,11 @@ html[data-theme="warm"] .btn:not(.primary) {
   color: var(--text);
 }
 
+html[data-theme="newyear"] .btn:not(.primary) {
+  background: var(--card-2);
+  color: var(--text);
+}
+
 html[data-theme] .btn.danger,
 .btn.danger {
   color: var(--bad);
@@ -626,6 +737,10 @@ html[data-theme="warm"] .grid-stats {
 html[data-theme="warm"] .stat {
   border-radius: 0;
   box-shadow: none;
+}
+
+html[data-theme="newyear"] .stat {
+  border: 1px solid var(--line);
 }
 
 .stat b {

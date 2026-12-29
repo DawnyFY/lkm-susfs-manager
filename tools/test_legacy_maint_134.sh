@@ -67,7 +67,7 @@ chk "pid_guard.sh 回退读取 real_uname.txt" "$(grep -c '\$STATE/real_uname\.t
 chk "kmi.sh suggest_kmi 默认回退 MODDIR" "$(grep -c '_sk_dir=\${2:-\${MODDIR:-.}}' "$MOD/kmi.sh")" "1"
 
 # 9) PID 隐藏开机自动应用 4 项兜底回归
-chk "load.sh 内核已就绪分支与新鲜加载分支均调 pid_guard" "$(grep -c 'timeout 20 sh "\$MODDIR/pid_guard.sh"' "$MOD/load.sh")" "2"
+chk "load.sh 内核已就绪分支与新鲜加载分支均调 pid_guard" "$(grep -c 'timeout 20 sh "\$MODDIR/pid_guard.sh"' "$MOD/load.sh")" "4"
 chk "pid_guard.sh 先落盘 ok 状态再统计 count_matched" "$(grep -c '^write_status ok "\$KMI_FULL" "\$SHORT" 0 "" "\$_pg_be"$' "$MOD/pid_guard.sh")" "1"
 chk "pid_guard.sh 兼容 /data/adb/ksud 与 insmod 回退" "$(grep -c 'PG_LOADER="insmod"' "$MOD/pid_guard.sh")" "1"
 chk "boot-completed.sh 独立兜底 pid_guard" "$(grep -c '_bc_ensure_pid_guard' "$MOD/boot-completed.sh")" "4"

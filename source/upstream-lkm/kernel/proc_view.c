@@ -17,19 +17,40 @@
 #include <linux/mutex.h>
 #include <linux/kprobes.h>
 #include <linux/seq_file.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/sysctl.h>
+#include <linux/uaccess.h>
 #include "proc_view.h"
 #include "proc_view_rewrite.h"
+#include "symbol_resolver.h"
 
 #define PV_MAX 256
 
 static DEFINE_MUTEX(pv_lock);
+static DEFINE_SPINLOCK(pv_str_lock);
 static bool pv_requested, pv_active, pv_ready;
+static bool pv_explicit;
+static bool pv_synced;
+static bool pv_auto_sync = true;
+module_param_named(proc_view_auto_sync, pv_auto_sync, bool, 0600);
+MODULE_PARM_DESC(proc_view_auto_sync, "Auto-sync /proc/version, osrelease, and version when spoof_uname is set; default on");
 static char pv_rel[PV_MAX] = "";     /* 伪装 release */
 static char pv_ver[PV_MAX] = "";     /* 伪装 version */
 static bool pv_version_ok, pv_osrel_ok, pv_vsig_ok;
 /* 诊断用：最近一次 /proc/version 改写看到的长度 */
+
+static void pv_snapshot_strs(char *rel, size_t rsz, char *ver, size_t vsz)
+{
+    unsigned long flags;
+
+    spin_lock_irqsave(&pv_str_lock, flags);
+    if (rel && rsz)
+        strscpy(rel, pv_rel, rsz);
+    if (ver && vsz)
+        strscpy(ver, pv_ver, vsz);
+    spin_unlock_irqrestore(&pv_str_lock, flags);
+}
 
 static void pv_trim_inplace(char *s)
 {
@@ -58,9 +79,15 @@ static int pv_str_set(char *dst, const char *val)
     if (len >= PV_MAX)
         return -ENOSPC;
     mutex_lock(&pv_lock);
-    if (len)
-        memcpy(dst, p, len);
-    dst[len] = '\0';
+    {
+        unsigned long flags;
+
+        spin_lock_irqsave(&pv_str_lock, flags);
+        if (len)
+            memcpy(dst, p, len);
+        dst[len] = '\0';
+        spin_unlock_irqrestore(&pv_str_lock, flags);
+    }
     mutex_unlock(&pv_lock);
     return 0;
 }
@@ -126,12 +153,15 @@ static int pv_version_return(struct kretprobe_instance *ri, struct pt_regs *regs
 {
     struct pv_seq_ctx *c = (void *)ri->data;
     struct seq_file *m = c->seq;
+    char rel[PV_RW_ARG];
+    char ver[PV_RW_ARG];
     int n;
 
     if (regs_return_value(regs) || !m || seq_has_overflowed(m) || m->count <= c->start)
         return 0;
+    pv_snapshot_strs(rel, sizeof(rel), ver, sizeof(ver));
     n = pv_rewrite_version_line(m->buf + c->start, m->count - c->start, m->size - c->start,
-                                pv_rel, pv_ver);
+                                rel, ver);
     if (n > 0)
         m->count = c->start + (size_t)n;
     else if (n == -ENOSPC)
@@ -162,36 +192,66 @@ struct pv_uts_ctx {
 static int pv_uts_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
     struct pv_uts_ctx *c = (void *)ri->data;
+    size_t cap = 0;
+
     c->table  = (struct ctl_table *)regs->regs[0];
     c->write  = (int)regs->regs[1];
     c->buffer = (void *)regs->regs[2];
     c->lenp   = (size_t *)regs->regs[3];
-    c->cap    = (c->lenp && !c->write) ? *c->lenp : 0;
+    c->cap    = (!c->write && c->lenp &&
+                 !copy_from_kernel_nofault(&cap, c->lenp, sizeof(cap))) ? cap : 0;
     return 0;
 }
 
 static int pv_uts_return(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
     struct pv_uts_ctx *c = (void *)ri->data;
-    char rel[PV_MAX];
-    size_t n;
+    const char *procname_ptr = NULL;
+    char procname[16];
+    char val[PV_RW_ARG];
+    size_t out_len = 0, n, i;
+    bool is_rel = false, is_ver = false;
 
     /* On the EOF follow-up read (*ppos > 0), proc_do_uts_string sets *lenp = 0
      * and returns 0. Never refill the buffer when *lenp == 0 or readers loop forever. */
-    if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp || *c->lenp == 0)
+    if (c->write || regs_return_value(regs) || !c->buffer || !c->lenp || !c->table)
         return 0;
-    if (!c->table || !c->table->procname || strcmp(c->table->procname, "osrelease"))
+    if (copy_from_kernel_nofault(&out_len, c->lenp, sizeof(out_len)) || out_len == 0)
         return 0;
-    strscpy(rel, pv_rel, sizeof(rel));
-    pv_trim_inplace(rel);
-    if (!rel[0]) return 0;
-    /* 形状必须与真内核一致："<release>\n"，长度不含 NUL ——
+    if (copy_from_kernel_nofault(&procname_ptr, &c->table->procname, sizeof(procname_ptr)) ||
+        !procname_ptr)
+        return 0;
+    memset(procname, 0, sizeof(procname));
+    for (i = 0; i < sizeof(procname) - 1; i++) {
+        char ch = 0;
+
+        if (copy_from_kernel_nofault(&ch, procname_ptr + i, 1))
+            return 0;
+        procname[i] = ch;
+        if (!ch)
+            break;
+    }
+    if (!strcmp(procname, "osrelease"))
+        is_rel = true;
+    else if (!strcmp(procname, "version"))
+        is_ver = true;
+    else
+        return 0;
+    if (is_rel)
+        pv_snapshot_strs(val, sizeof(val), NULL, 0);
+    else if (is_ver)
+        pv_snapshot_strs(NULL, 0, val, sizeof(val));
+    pv_trim_inplace(val);
+    if (!val[0]) return 0;
+    /* 形状必须与真内核一致："<value>\n"，长度不含 NUL ——
      * 带 NUL 或不带换行本身就是可识别的特征。 */
-    n = strlen(rel);
-    if (n + 2 > c->cap)   /* 用入口处的容量判断，不能用返回时的 *lenp（那已是输出长度） */
+    n = strlen(val);
+    if (n + 1 > c->cap)   /* 用入口处的容量判断，不能用返回时的 *lenp（那已是输出长度） */
         return 0;
-    memcpy(c->buffer, rel, n);
+    memcpy(c->buffer, val, n);
     ((char *)c->buffer)[n] = '\n';
+    if (n + 2 <= c->cap)
+        ((char *)c->buffer)[n + 1] = '\0';
     *c->lenp = n + 1;
     return 0;
 }
@@ -215,15 +275,15 @@ static int pv_vsig_return(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
     struct pv_seq_ctx *c = (void *)ri->data;
     struct seq_file *m = c->seq;
-    char src[PV_MAX * 2];
-    char dst[PV_MAX * 2];
-    char rel[PV_MAX];
+    char src[PV_MAX];
+    char dst[PV_MAX];
+    char rel[PV_RW_ARG];
     size_t len, rlen, p = 0, out = 0;
     bool replaced = false;
 
     if (regs_return_value(regs) || !m || seq_has_overflowed(m) || m->count <= c->start)
         return 0;
-    strscpy(rel, pv_rel, sizeof(rel));
+    pv_snapshot_strs(rel, sizeof(rel), NULL, 0);
     pv_trim_inplace(rel);
     rlen = strlen(rel);
     if (!rlen) return 0;
@@ -268,6 +328,56 @@ static const struct kretprobe pv_vsig_tmpl = {
 static struct kretprobe pv_vsig_probe;
 #endif /* CONFIG_KRETPROBES */
 
+static void pv_prepare_kretprobe_target(struct kretprobe *kr)
+{
+#if defined(CONFIG_ARM64)
+    unsigned long addr, cur;
+    bool followed = false;
+    int hop;
+
+    if (!kr || !kr->kp.symbol_name)
+        return;
+    addr = ksu_kallsyms_lookup_name(kr->kp.symbol_name);
+    if (!addr)
+        return;
+    cur = addr;
+    for (hop = 0; hop < 4; hop++) {
+        u32 insn = 0, insn2 = 0;
+        long disp;
+
+        if (copy_from_kernel_nofault(&insn, (const void *)cur, sizeof(insn)))
+            break;
+        if (insn == 0xd503245fu || insn == 0xd503249fu || insn == 0xd50324dfu) {
+            if (copy_from_kernel_nofault(&insn2, (const void *)(cur + 4), sizeof(insn2)))
+                break;
+            if ((insn2 & 0xfc000000u) != 0x14000000u)
+                break;
+            disp = (long)(insn2 & 0x03ffffffu) << 2;
+            if (disp & (1L << 27))
+                disp |= ~((1L << 28) - 1);
+            cur = cur + 4 + disp;
+            followed = true;
+            continue;
+        }
+        if ((insn & 0xfc000000u) == 0x14000000u) {
+            disp = (long)(insn & 0x03ffffffu) << 2;
+            if (disp & (1L << 27))
+                disp |= ~((1L << 28) - 1);
+            cur += disp;
+            followed = true;
+            continue;
+        }
+        break;
+    }
+    if (followed && cur != addr) {
+        kr->kp.symbol_name = NULL;
+        kr->kp.addr = (kprobe_opcode_t *)cur;
+    }
+#else
+    (void)kr;
+#endif
+}
+
 static int pv_set_locked(bool enable)
 {
 #if IS_ENABLED(CONFIG_KRETPROBES)
@@ -278,14 +388,17 @@ static int pv_set_locked(bool enable)
             return -EINVAL;         /* 没给目标值：开了也没东西可写 */
         /* 三个视图各自独立：某个符号在本内核不存在，只少那一个视图，不能整层放弃。 */
         pv_version_probe = pv_version_tmpl;
+        pv_prepare_kretprobe_target(&pv_version_probe);
         pv_version_ok = (register_kretprobe(&pv_version_probe) == 0);
         if (!pv_version_ok)
             pr_info("susfs_guard_lkm: proc_view: /proc/version hook unavailable\n");
         pv_uts_probe = pv_uts_tmpl;
+        pv_prepare_kretprobe_target(&pv_uts_probe);
         pv_osrel_ok = (register_kretprobe(&pv_uts_probe) == 0);
         if (!pv_osrel_ok)
             pr_info("susfs_guard_lkm: proc_view: osrelease hook unavailable\n");
         pv_vsig_probe = pv_vsig_tmpl;
+        pv_prepare_kretprobe_target(&pv_vsig_probe);
         pv_vsig_ok = (register_kretprobe(&pv_vsig_probe) == 0);
         if (!pv_version_ok && !pv_osrel_ok && !pv_vsig_ok) {
             rc = -ENOENT;
@@ -310,10 +423,70 @@ static int pv_param_set(const char *val, const struct kernel_param *kp)
     int rc = kstrtobool(val, &enable);
     if (rc) return rc;
     mutex_lock(&pv_lock);
+    if (!enable) {
+        pv_explicit = false;
+        pv_synced = false;
+    } else if (!(pv_active && pv_synced)) {
+        pv_explicit = true;
+    }
     if (!pv_ready) pv_requested = enable;
     else rc = pv_set_locked(enable);
     mutex_unlock(&pv_lock);
     return rc;
+}
+
+void susfs_proc_view_sync_uname(const char *rel, const char *ver, bool enable)
+{
+    char rbuf[PV_RW_ARG], vbuf[PV_RW_ARG];
+    unsigned long flags;
+
+    if (!READ_ONCE(pv_auto_sync))
+        return;
+
+    rbuf[0] = '\0';
+    vbuf[0] = '\0';
+    if (enable) {
+        if (rel && rel[0]) {
+            strscpy(rbuf, rel, sizeof(rbuf));
+            pv_trim_inplace(rbuf);
+        }
+        if (ver && ver[0]) {
+            strscpy(vbuf, ver, sizeof(vbuf));
+            pv_trim_inplace(vbuf);
+        }
+        if (!rbuf[0] && !vbuf[0])
+            enable = false;
+    }
+
+    mutex_lock(&pv_lock);
+    if (enable) {
+        spin_lock_irqsave(&pv_str_lock, flags);
+        strscpy(pv_rel, rbuf, sizeof(pv_rel));
+        strscpy(pv_ver, vbuf, sizeof(pv_ver));
+        spin_unlock_irqrestore(&pv_str_lock, flags);
+        pv_synced = true;
+        pv_explicit = false;
+        pv_requested = true;
+        if (pv_ready && !pv_active) {
+            int rc = pv_set_locked(true);
+            if (rc) {
+                pv_synced = false;
+                pv_requested = false;
+                pr_warn("susfs_guard_lkm: proc_view auto-sync failed %d\n", rc);
+            }
+        }
+    } else if (pv_synced || !pv_explicit) {
+        spin_lock_irqsave(&pv_str_lock, flags);
+        pv_rel[0] = '\0';
+        pv_ver[0] = '\0';
+        spin_unlock_irqrestore(&pv_str_lock, flags);
+        pv_synced = false;
+        pv_explicit = false;
+        pv_requested = false;
+        if (pv_ready && pv_active)
+            pv_set_locked(false);
+    }
+    mutex_unlock(&pv_lock);
 }
 
 static int pv_param_get(char *buf, const struct kernel_param *kp)
@@ -375,6 +548,8 @@ void susfs_proc_view_exit(void)
 {
     mutex_lock(&pv_lock);
     pv_set_locked(false);
+    pv_synced = false;
+    pv_explicit = false;
     pv_ready = false;
     mutex_unlock(&pv_lock);
 }

@@ -194,14 +194,30 @@ echo 0 > "$STATE/fail_count"
     fi
     _cf_run 2>&1 || true
     # 内核已有 SUSFS（内置或其它模块先加载）时，同样按配置加载可选 pid_guard，避免重启后必须手动应用
-    _pg_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
+    _pg_kmi=""
+    _pg_fk=$(cfg_get force_kmi "" 2>/dev/null)
+    case "$_pg_fk" in *[!A-Za-z0-9._-]*) _pg_fk="" ;; esac
+    if [ -n "$_pg_fk" ] && [ -s "$MODDIR/lib/pid_guard/$_pg_fk/generic_pid_guard.ko" ]; then
+        _pg_kmi="$_pg_fk"
+    fi
+    [ -n "$_pg_kmi" ] || _pg_kmi=$(cat "$STATE/.kmi" 2>/dev/null)
     if [ -z "$_pg_kmi" ] && [ -f "$MODDIR/kmi.sh" ]; then
         . "$MODDIR/kmi.sh"
         _pg_rel=$(real_kernel_release 2>/dev/null)
         [ -n "$_pg_rel" ] || _pg_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         _pg_kmi=$(select_kmi "$_pg_rel" "$MODDIR" 2>/dev/null) || _pg_kmi=""
     fi
-    if command -v timeout >/dev/null 2>&1; then
+    if [ "${1:-}" = "manual" ]; then
+        if command -v timeout >/dev/null 2>&1; then
+            PG_MANUAL=1 timeout 20 sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
+        else
+            PG_MANUAL=1 sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
+        fi
+        if [ -f "$STATE/pid_guard.loading" ] && [ -d /sys/module/generic_pid_guard ]; then
+            sleep 2
+            rm -f "$STATE/pid_guard.loading" 2>/dev/null
+        fi
+    elif command -v timeout >/dev/null 2>&1; then
         timeout 20 sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
     else
         sh "$MODDIR/pid_guard.sh" "${_pg_kmi:-unknown}" 2>/dev/null || true
@@ -493,7 +509,17 @@ rm -f "$STATE/sus_mount_added.txt" "$STATE/sus_mount_added.txt.boot" \
       "$STATE/.apply_boot" 2>/dev/null
 set_description "✅ LKM 已加载 | $KMI | ${VERSION:-unknown}"
 # 可选组件：单独限时（20s 兼容开机高负载），避免把 load.sh 顶过外层 timeout
-if command -v timeout >/dev/null 2>&1; then
+if [ "${1:-}" = "manual" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+        PG_MANUAL=1 timeout 20 sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
+    else
+        PG_MANUAL=1 sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
+    fi
+    if [ -f "$STATE/pid_guard.loading" ] && [ -d /sys/module/generic_pid_guard ]; then
+        sleep 2
+        rm -f "$STATE/pid_guard.loading" 2>/dev/null
+    fi
+elif command -v timeout >/dev/null 2>&1; then
     timeout 20 sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true
 else
     sh "$MODDIR/pid_guard.sh" "$KMI" 2>/dev/null || true

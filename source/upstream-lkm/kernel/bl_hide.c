@@ -5,7 +5,9 @@
 #include <linux/kprobes.h>
 #include <linux/seq_file.h>
 #include <linux/string.h>
+#include <linux/uaccess.h>
 #include "bl_hide.h"
+#include "symbol_resolver.h"
 
 static DEFINE_MUTEX(bl_lock);
 static bool bl_requested, bl_active, bl_ready;
@@ -106,6 +108,7 @@ static const struct kretprobe bl_mrb_template = {
     .maxactive = 64,
 };
 static struct kretprobe bl_mrb;
+static bool bl_bootconfig_ok;
 static bool bl_dt_ok;
 
 static const struct kretprobe bl_cmdline_template = {
@@ -125,6 +128,56 @@ static const struct kretprobe bl_bootconfig_template = {
 static struct kretprobe bl_cmdline, bl_bootconfig;
 #endif
 
+static void bl_prepare_kretprobe_target(struct kretprobe *kr)
+{
+#if defined(CONFIG_ARM64)
+    unsigned long addr, cur;
+    bool followed = false;
+    int hop;
+
+    if (!kr || !kr->kp.symbol_name)
+        return;
+    addr = ksu_kallsyms_lookup_name(kr->kp.symbol_name);
+    if (!addr)
+        return;
+    cur = addr;
+    for (hop = 0; hop < 4; hop++) {
+        u32 insn = 0, insn2 = 0;
+        long disp;
+
+        if (copy_from_kernel_nofault(&insn, (const void *)cur, sizeof(insn)))
+            break;
+        if (insn == 0xd503245fu || insn == 0xd503249fu || insn == 0xd50324dfu) {
+            if (copy_from_kernel_nofault(&insn2, (const void *)(cur + 4), sizeof(insn2)))
+                break;
+            if ((insn2 & 0xfc000000u) != 0x14000000u)
+                break;
+            disp = (long)(insn2 & 0x03ffffffu) << 2;
+            if (disp & (1L << 27))
+                disp |= ~((1L << 28) - 1);
+            cur = cur + 4 + disp;
+            followed = true;
+            continue;
+        }
+        if ((insn & 0xfc000000u) == 0x14000000u) {
+            disp = (long)(insn & 0x03ffffffu) << 2;
+            if (disp & (1L << 27))
+                disp |= ~((1L << 28) - 1);
+            cur += disp;
+            followed = true;
+            continue;
+        }
+        break;
+    }
+    if (followed && cur != addr) {
+        kr->kp.symbol_name = NULL;
+        kr->kp.addr = (kprobe_opcode_t *)cur;
+    }
+#else
+    (void)kr;
+#endif
+}
+
 static int bl_set_locked(bool enable)
 {
 #if IS_ENABLED(CONFIG_KRETPROBES)
@@ -135,19 +188,25 @@ static int bl_set_locked(bool enable)
          * inactive probe before registering again, not just its resolved address. */
         bl_cmdline = bl_cmdline_template;
         bl_bootconfig = bl_bootconfig_template;
+        bl_prepare_kretprobe_target(&bl_cmdline);
         rc = register_kretprobe(&bl_cmdline);
         if (rc) return rc;
         if (IS_ENABLED(CONFIG_BOOT_CONFIG)) {
-            rc = register_kretprobe(&bl_bootconfig);
-            if (rc) { unregister_kretprobe(&bl_cmdline); return rc; }
+            bl_prepare_kretprobe_target(&bl_bootconfig);
+            bl_bootconfig_ok = (register_kretprobe(&bl_bootconfig) == 0);
+            if (!bl_bootconfig_ok)
+                pr_info("susfs_guard_lkm: BL bootconfig view unavailable on this kernel\n");
+        } else {
+            bl_bootconfig_ok = false;
         }
         /* Optional: a kernel without memory_read_from_buffer keeps the other two views. */
         bl_mrb = bl_mrb_template;
+        bl_prepare_kretprobe_target(&bl_mrb);
         bl_dt_ok = (register_kretprobe(&bl_mrb) == 0);
         if (!bl_dt_ok)
             pr_info("susfs_guard_lkm: BL device-tree view unavailable on this kernel\n");
     } else {
-        if (IS_ENABLED(CONFIG_BOOT_CONFIG)) unregister_kretprobe(&bl_bootconfig);
+        if (bl_bootconfig_ok) { unregister_kretprobe(&bl_bootconfig); bl_bootconfig_ok = false; }
         if (bl_dt_ok) { unregister_kretprobe(&bl_mrb); bl_dt_ok = false; }
         unregister_kretprobe(&bl_cmdline);
     }
@@ -189,7 +248,7 @@ static int bl_status_get(char *buf, const struct kernel_param *kp)
 #if IS_ENABLED(CONFIG_KRETPROBES)
     n = scnprintf(buf, PAGE_SIZE,
                   "enabled=%d cmdline=%d bootconfig=%d devicetree=%d missed_cmdline=%d missed_bootconfig=%d\n",
-                  bl_active, bl_active, bl_active && IS_ENABLED(CONFIG_BOOT_CONFIG), bl_dt_ok,
+                  bl_active, bl_active, bl_bootconfig_ok, bl_dt_ok,
                   READ_ONCE(bl_cmdline.nmissed), READ_ONCE(bl_bootconfig.nmissed));
 #else
     n = scnprintf(buf, PAGE_SIZE, "enabled=0 unsupported=kretprobes\n");

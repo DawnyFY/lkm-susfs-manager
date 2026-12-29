@@ -19,6 +19,7 @@ research/
 handoff/
 
 # Build artifacts (prefer Release asset)
+build/
 dist/
 *.zip
 

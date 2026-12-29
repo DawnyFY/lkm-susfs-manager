@@ -176,12 +176,15 @@ int main(void)
     if (!check("pv_param", access(PV_PARAM, F_OK) == 0)) goto done;
     if (!check("pv_status", access(PV_STATUS, F_OK) == 0)) goto done;
     {
-        char before_ver[512], before_rel[128], after_ver[512], after_rel[128], restored[512];
+        char before_ver[512], before_rel[128], before_sys_ver[256], after_ver[512], after_rel[128], after_sys_ver[256], restored[512], restored_sys_ver[256];
         if (!read_text("/proc/version", before_ver, sizeof(before_ver))) {
             check("pv_read_before", 0); goto done;
         }
         if (!read_text("/proc/sys/kernel/osrelease", before_rel, sizeof(before_rel))) {
             check("pv_read_osrelease", 0); goto done;
+        }
+        if (!read_text("/proc/sys/kernel/version", before_sys_ver, sizeof(before_sys_ver))) {
+            check("pv_read_sys_version", 0); goto done;
         }
         if (!check("pv_write_target",
                    write_file(PV_RELEASE, PV_FAKE_REL "\n") == 0 &&
@@ -194,17 +197,21 @@ int main(void)
         if (!read_text("/proc/sys/kernel/osrelease", after_rel, sizeof(after_rel))) {
             check("pv_read_after_osrelease", 0); goto done;
         }
+        if (!read_text("/proc/sys/kernel/version", after_sys_ver, sizeof(after_sys_ver))) {
+            check("pv_read_after_sys_version", 0); goto done;
+        }
         /* 1) 伪装值必须出现在 /proc/version 里，且原来的真 release 不再出现 */
         if (!check("pv_version_spoofed", strstr(after_ver, PV_FAKE_REL) != NULL)) goto done;
         if (!check("pv_version_real_gone", strstr(after_ver, version_release(before_ver)) == NULL)) goto done;
-        /* 尾部（编译器信息 / 构建时间）必须原样保留：只换 release，不能把整行截断 */
-        /* 尾部判定用内容特征，不用长度启发式：换短 release 本来就会让整行变短 */
-        /* 用尾部独有串，而不是 "SMP"（假 version 里也有 SMP，那样接近恒真） */
-        if (!check("pv_version_tail_kept", strstr(after_ver, "PREEMPT") != NULL &&
+        if (!check("pv_version_ver_spoofed", strstr(after_ver, PV_FAKE_VER) != NULL)) goto done;
+        /* 尾部（编译器信息 / 构建时间）必须原样保留：只换 release 与 version，不能把整行截断 */
+        if (!check("pv_version_tail_kept", strstr(after_ver, "clang") != NULL &&
                                           strlen(after_ver) > strlen(PV_FAKE_REL) + 20)) goto done;
-        /* 2) osrelease 必须整行等于伪装值 */
+        /* 2) osrelease 与 sys/kernel/version 必须整行等于伪装值 */
         if (!check("pv_osrelease_spoofed",
                    strncmp(after_rel, PV_FAKE_REL, strlen(PV_FAKE_REL)) == 0)) goto done;
+        if (!check("pv_sys_version_spoofed",
+                   strcmp(after_sys_ver, PV_FAKE_VER) == 0)) goto done;
         /* 形状必须与真内核一致：以换行结尾、字节里没有 NUL —— 否则本身就是特征 */
         {
             unsigned char raw[256];
@@ -215,13 +222,23 @@ int main(void)
             if (fd >= 0) close(fd);
             if (!check("pv_osrelease_lineshape",
                        rd > 1 && raw[rd - 1] == '\n' && memchr(raw, 0, (size_t)rd) == NULL)) goto done;
+            fd = open("/proc/sys/kernel/version", O_RDONLY);
+            memset(raw, 0, sizeof(raw));
+            rd = fd >= 0 ? read(fd, raw, sizeof(raw)) : -1;
+            if (fd >= 0) close(fd);
+            if (!check("pv_sys_version_lineshape",
+                       rd > 1 && raw[rd - 1] == '\n' && memchr(raw, 0, (size_t)rd) == NULL)) goto done;
         }
         /* 3) 关闭后必须回到内核真值（说明没有污染全局 utsname） */
         if (!check("pv_disable", write_file(PV_PARAM, "0\n") == 0)) goto done;
         if (!read_text("/proc/version", restored, sizeof(restored))) {
             check("pv_read_restored", 0); goto done;
         }
+        if (!read_text("/proc/sys/kernel/version", restored_sys_ver, sizeof(restored_sys_ver))) {
+            check("pv_read_restored_sys_version", 0); goto done;
+        }
         if (!check("pv_restored", strcmp(restored, before_ver) == 0)) goto done;
+        if (!check("pv_sys_version_restored", strcmp(restored_sys_ver, before_sys_ver) == 0)) goto done;
     }
     passed = 1;
 done:
