@@ -40,9 +40,17 @@ function sectionFromHeader(name: string): Exclude<SectionId, "all"> {
 function classifyLine(line: string): { kind: LineKind; isIssue: boolean } {
   const s = line.trim();
   if (/^={3,}/.test(s) && s.endsWith("===")) {
-    const isIssue = ISSUE_RE.test(s);
     if (s.includes("apply ok") || s.includes("load ok")) return { kind: "ok", isIssue: false };
+    const isIssue = /\[!\]|done with warnings|跳过加载|跳过应用|暂停自动加载/.test(s);
     return { kind: "sec", isIssue };
+  }
+  const isInfoLine = /^(?:\[[^\]]+\]\s*)?\[i\]/.test(s);
+  const isIndentedContinuation =
+    /^ {2,}/.test(line) && !s.startsWith("[!]") && !/\b(Oops|CFI failure|Kernel panic|BUG:|Unable to handle)\b/i.test(s);
+  if (isInfoLine || isIndentedContinuation) {
+    if (/失败(?:=|\s+)[1-9]/.test(s)) return { kind: "err", isIssue: true };
+    if (DIM_RE.test(s)) return { kind: "dim", isIssue: false };
+    return { kind: "plain", isIssue: false };
   }
   if (ISSUE_RE.test(s)) return { kind: "err", isIssue: true };
   if (OK_RE.test(s)) return { kind: "ok", isIssue: false };

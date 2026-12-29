@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import avatarHhgbmh from "../assets/contributor.jpg";
-import { reportInstall, setStats } from "../api";
+import { setStats } from "../api";
 import { locale, setLocale, t, type Locale } from "../i18n";
 import { openWizard, refreshStatus, setBanner, state, withBusy } from "../store";
 import { currentTheme, setTheme, type ThemeName } from "../theme";
@@ -48,7 +48,6 @@ async function toggleStats(v: boolean): Promise<void> {
   await withBusy(async () => {
     try {
       await setStats(v);
-      if (v) reportInstall().catch(() => undefined);
       setBanner("ok", v ? t("msg.stats.on") : t("msg.stats.off"));
       await refreshStatus();
     } catch (e) {

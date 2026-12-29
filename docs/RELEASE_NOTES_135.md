@@ -1,6 +1,6 @@
 # LKM SUSFS管理器 v1.3.5
 
-> 产物 45,545,080 B / `61e099d248bd7ada` / manifest `51d7d93d…`（71 文件）
+> 产物 45,545,874 B / `c5c1cc8cbb4911f7a192a180b664d104b6d51dccdf997d853ca5491cdba91b15` / manifest `5211ccbf…`（71 文件）
 
 1.3.5 新增元旦红金主题（`newyear`）与节日徽章，在 fork LKM 中修复 `LSPosed v2.x` 管理器在隐藏 `/data/adb` 时的闪退冲突，修复 fork LKM `spoof_prop` 在 CFI 内核上的必现 panic 重启及 `bl_hide`/`proc_view`/`generic_pid_guard` 在 5.10/5.15 LLVM-CFI + BTI 内核上的 `kretprobe` 崩溃风险，并为 `generic_pid_guard` 增加独立防崩溃循环守卫与 pstore 日志导出。
 
@@ -74,9 +74,15 @@
 
 ## 优化：应用选择器、后台看护与升级迁移加固
 
-- **应用选择器三阶段渐进加载**：`AppListHelper2.java`（已重编 `bin/applist.dex`）新增 `--names` 与 `--icons <pkg...>` 模式（优先 WebP 压缩、回收 `Bitmap` 并关闭 `AssetManager`）；`AppPicker.vue` 先秒出包名列表、再异步补应用名、最后按可见批次（16 个/批）补图标且失败重试一次；空结果不再锁死缓存、勾选不触发全量重排；`pm list packages -s/-3` 均失败时不误标系统应用。
+- **应用选择器三阶段渐进加载**：`AppListHelper2.java`（已重编 `bin/applist.dex`）新增 `--names` 与 `--icons <pkg...>` 模式（优先 WebP 压缩、回收 `Bitmap` 并关闭 `AssetManager`）；`AppPicker.vue` 先秒出包名列表、再异步补应用名、最后按可见批次（16 个/批）补图标且仅在请求异常或条目缺失时重试一次；空结果不再锁死缓存、勾选不触发全量重排、兼容含连字符的合法包名；`pm list packages -s/-3` 均失败时不误标系统应用。
 - **后台看护生命周期加固**：`common.sh` 看护进程改为 `pid:ticks` + `cmdline` 身份校验（先剥离 `comm` 防含空格错位），`sleep & wait` 响应 `TERM/INT` 并在模块禁用、暂停、关闭 `auto_load` 或改回 `0` 时自动退出；`uninstall.sh` 卸载时主动调用 `stop_lkm_watchdog`。
-- **升级迁移与启动诊断**：`customize.sh` 核心用户配置迁移失败立即中止升级，防止静默丢配置（可选 `state/*` 仅告警）；`boot-completed.sh` 与 `service.sh` 记录 `pid_guard.sh` 非零退出码；`load.sh` 在 `kptr_restrict` / 全零 `kallsyms` 回退分支补充 APatch `apd insmod`。
+- **升级迁移与启动诊断**：`customize.sh` 预建 `config/`，核心用户配置迁移失败立即中止升级，保留 `state/last_version`（正确记录升级前版本）、`crash_ack` 与 `server_token`（`0600`）；`boot-completed.sh` 与 `service.sh` 统一记录 `pid_guard.sh` 非零退出码、执行 `dmesg_crash_capture`（补齐 `CFI failure` 抓取）并对齐升级清理与后台统计上报（由 `stats_log` 独占写入）；`report_install`/`report_failure` 记录 `curl` 退出码并在启动期延长一次联网重试等待；`pid_guard.sh` `count_matched()` 改用 `/proc/uptime` + `boot_id` 单调缓存并移除快速路径重复状态写入；`load.sh` 在 `kptr_restrict` / 全零 `kallsyms` 回退分支补充 APatch `apd insmod`。
+
+## 修复：全栈复核与 CI 门禁
+
+- 修复 `tools/test_loader_fallback.sh` 静态断言与 `load.sh` 回退循环不一致、`tools/test_customize_manager.sh` 测试环境隔离、`tools/test_fork_guard.sh` 硬编码 WSL 路径与退出码校验。
+- WebUI `LogTab.vue` 修复健康冷启动 `[i]` 行、缩进说明行、`失败=0` 与升级横幅被误标为红色告警/错误的问题，仅真实失败项计入计数。
+- 补齐 6 个模块脚本末尾换行符（LF）。
 
 ## 已知限制
 

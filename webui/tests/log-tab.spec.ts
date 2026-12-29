@@ -114,4 +114,36 @@ describe("日志页异步恢复", () => {
     expect(wrapper!.find('[data-testid="log-view"]').text()).toContain("version_code=27");
     expect(wrapper!.find('[data-testid="log-view"]').text()).not.toContain("insmod failed");
   });
+
+  it("健康冷启动日志不误报红色错误，真实失败仍计入告警/错误", async () => {
+    api.getLogs.mockResolvedValue([
+      "===== load.log =====",
+      "=== [2026-12-29 18:14:00] 版本 1.3.4 -> 1.3.5：清理旧暂停/失败状态 ===",
+      "=== SUSFS 管理器 load 2026-12-29 18:14:01 [v1.3.5 | boot=2b74753d | boot] ===",
+      "[i] 注意：内核里已有相关模块：kernelsu(4)",
+      "    若这些是别的模块加载的，本次加载可能失败（EEXIST/EBUSY）；失败时会打印共存诊断",
+      "[i] 上次启动有内核崩溃（foo），调用栈里没有本模块，不暂停自动加载",
+      "=== load ok ===",
+      "===== apply.log =====",
+      "[i] 已移除本模块上次写入的规则: 成功 23 条，失败 0 条",
+      "[i] 汇总: 规则=23 新增=19 已有=0 缺失=0 失败=0 不支持=0 耗时=1.20s",
+      "=== apply ok ===",
+    ].join("\n"));
+    await openLog();
+    expect(wrapper!.find('[data-testid="log-level-issues"]').text()).toContain("(0)");
+    expect(wrapper!.findAll(".log-err")).toHaveLength(0);
+
+    // 真实失败仍须标记为 issue
+    api.getLogs.mockResolvedValue([
+      "===== apply.log =====",
+      "[!] 规则部分失败",
+      "[=] sus_path /data/test (失败)",
+      "[i] 汇总: 规则=23 新增=19 已有=0 缺失=0 失败=2 不支持=0 耗时=1.20s",
+      "=== apply done with warnings ===",
+    ].join("\n"));
+    await wrapper!.findAll("button").find((b) => b.text().includes("刷新"))!.trigger("click");
+    await flushPromises();
+    expect(wrapper!.find('[data-testid="log-level-issues"]').text()).toContain("(4)");
+    expect(wrapper!.findAll(".log-err")).toHaveLength(3);
+  });
 });

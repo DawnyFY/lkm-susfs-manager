@@ -27,7 +27,7 @@ chmod +x "$TMP/fakebin/awk" "$TMP/fakebin/cat"
 
 run_case() {
     # $@ = KEY=VALUE...
-    env -i PATH="$TMP/fakebin:/usr/bin:/bin" MODPATH="$MOD" ARCH=arm64 "$@" \
+    env -i PATH="$TMP/fakebin:/usr/bin:/bin" MODPATH="$MOD" ARCH=arm64 SUSFS_TEST_HOOK=1 SUSFS_TEST_INSTALLED="$TMP/no_installed" "$@" \
         sh -c 'ui_print(){ printf "UI:%s\n" "$1"; }; abort(){ printf "ABORT:%s\n" "$1"; exit 7; }; set_perm(){ :; }; set_perm_recursive(){ :; }; . "$0/customize.sh"' "$REPO" 2>&1
 }
 
@@ -52,6 +52,21 @@ chk "APatch 打印未验证提示" "$(has "$out" "APatch 未实机验证")" "yes
 out=$(run_case); rc=$?
 chk "未知管理器被拒" "$rc" "7"
 chk "拒绝信息含 APatch" "$(has "$out" "APatch")" "yes"
+
+# 5. 升级保留旧版本号至 state/last_version（避免升级后日志显示 首次安装 -> 新版本）
+OLD_MOD="$TMP/old_installed"
+mkdir -p "$OLD_MOD/config" "$OLD_MOD/state"
+printf "version=1.3.4\n" > "$OLD_MOD/module.prop"
+printf "auto_load=1\n" > "$OLD_MOD/config/config.ini"
+printf "token=dummy\n" > "$OLD_MOD/state/server_token"
+printf "ack123\n" > "$OLD_MOD/state/crash_ack"
+rm -f "$MOD/state/last_version" "$MOD/state/server_token" "$MOD/state/crash_ack"
+out=$(env -i PATH="$TMP/fakebin:/usr/bin:/bin" MODPATH="$MOD" ARCH=arm64 SUSFS_TEST_HOOK=1 SUSFS_TEST_INSTALLED="$OLD_MOD" KSU=true KSU_VER=4.3.0 \
+    sh -c 'ui_print(){ printf "UI:%s\n" "$1"; }; abort(){ printf "ABORT:%s\n" "$1"; exit 7; }; set_perm(){ :; }; set_perm_recursive(){ :; }; . "$0/customize.sh"' "$REPO" 2>&1); rc=$?
+chk "升级安装成功" "$rc" "0"
+chk "升级保留旧版本号" "$(cat "$MOD/state/last_version" 2>/dev/null)" "1.3.4"
+chk "升级保留 crash_ack" "$(cat "$MOD/state/crash_ack" 2>/dev/null)" "ack123"
+chk "升级保留 server_token" "$(cat "$MOD/state/server_token" 2>/dev/null)" "token=dummy"
 
 rm -rf "$TMP"
 exit "$fail"

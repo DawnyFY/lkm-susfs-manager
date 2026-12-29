@@ -4,6 +4,7 @@
 # KernelSU / APatch 仍走 boot-completed.sh，这里直接跳过，避免重复应用。
 MODDIR=/data/adb/modules/susfs_allinone
 . "$MODDIR/common.sh"
+command -v clear_stale_state_on_upgrade >/dev/null 2>&1 && clear_stale_state_on_upgrade
 
 _sv_ensure_pid_guard() {
     [ -f "$CONFIG/pid_guard.conf" ] || return 0
@@ -51,17 +52,26 @@ esac
 
 cfg_ensure
 cfg_load
+command -v report_install >/dev/null 2>&1 && { ( AUTOLOAD=1 report_install >/dev/null 2>&1 & ) 2>/dev/null || true; }
+MODDIR=/data/adb/modules/susfs_allinone
+CONFIG=$MODDIR/config
+STATE=$MODDIR/state
 [ "${auto_load:-1}" = "1" ] || { _sv_ensure_pid_guard; exit 0; }
 
 # 与 boot-completed 一致：只有应用真正跑完才清除开机守卫标记。
 # 少了这一步，Magisk 下守卫永远不会清除，下一次开机会误判为“上次没启动成功”。
-dmesg_crash_capture 2>/dev/null || true
+command -v dmesg_crash_capture >/dev/null 2>&1 && dmesg_crash_capture >/dev/null 2>&1 || true
 AUTOLOAD=1 sh "$MODDIR/apply.sh"
 rc=$?
 case "$rc" in
     0) clear_boot_guard ;;
     5) echo "[!] 规则部分失败（rc=5），本 boot 已完成，详见 apply.log"
        clear_boot_guard ;;
+esac
+_ar=$(cat "$STATE/apply_result" 2>/dev/null)
+case "${_ar:-}" in
+    ""|success|skipped) ;;
+    *) command -v report_failure >/dev/null 2>&1 && { ( report_failure "apply_$_ar" >/dev/null 2>&1 & ) 2>/dev/null || true; } ;;
 esac
 case "$rc" in
     0|5) printf '%s %s\n' "$(date '+%F %T' 2>/dev/null)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" > "$STATE/boot_stage_completed" 2>/dev/null ;;

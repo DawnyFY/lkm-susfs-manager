@@ -60,6 +60,7 @@ fi
 # 升级时保留用户配置与规则清单：安装包里的 config 只是默认值，不能覆盖已改过的配置
 # 先备份出厂模板：下面「保留配置」会用用户旧配置覆盖 config/pid_guard.conf，
 # 而 1.2.8 的默认值迁移需要用到新模板本身
+mkdir -p "$MODPATH/config" 2>/dev/null
 _pg_tpl_bak="$MODPATH/config/.pid_guard.conf.new"
 _copy_cfg_req() {
     cp -f "$1" "$2" 2>/dev/null && return 0
@@ -67,6 +68,7 @@ _copy_cfg_req() {
 }
 [ -f "$MODPATH/config/pid_guard.conf" ] && _copy_cfg_req "$MODPATH/config/pid_guard.conf" "$_pg_tpl_bak"
 INSTALLED=/data/adb/modules/susfs_allinone
+[ "${SUSFS_TEST_HOOK:-0}" = "1" ] && [ -n "${SUSFS_TEST_INSTALLED:-}" ] && INSTALLED="$SUSFS_TEST_INSTALLED"
 COPIED_CONFIG=0
 if [ -d "$INSTALLED/config" ]; then
     for _f in config.ini pid_guard.conf prop_spoof.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt allow_lkm_on_kernelpatch; do
@@ -130,15 +132,19 @@ exclude_comms=nqiunativecheck"
             ui_print "- [!] 保留运行状态失败: state/install_key（不影响升级）"
         fi
     fi
-    for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt hidden_apps_paths.txt migrated_avc_132 force_bl_unlocked; do
+    for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt hidden_apps_paths.txt migrated_avc_132 force_bl_unlocked crash_ack server_token; do
         if [ -f "$INSTALLED/state/$_sf" ]; then
             if cp -f "$INSTALLED/state/$_sf" "$MODPATH/state/$_sf" 2>/dev/null; then
+                [ "$_sf" = "server_token" ] && chmod 600 "$MODPATH/state/server_token" 2>/dev/null
                 ui_print "- 保留规则清单: state/$_sf"
             else
                 ui_print "- [!] 保留运行状态失败: state/$_sf（不影响升级）"
             fi
         fi
     done
+    _prev_ver=$(sed -n 's/^version=//p' "$INSTALLED/module.prop" 2>/dev/null | head -n 1)
+    [ -n "$_prev_ver" ] || _prev_ver=$(cat "$INSTALLED/state/last_version" 2>/dev/null)
+    [ -n "$_prev_ver" ] && printf '%s\n' "$_prev_ver" > "$MODPATH/state/last_version" 2>/dev/null || true
 elif [ -f /data/adb/susfs4ksu/sus_path.txt ]; then
     # 首次安装：继承旧 susfs4ksu 的规则文件
     for _f in sus_path sus_mount try_umount; do
@@ -231,6 +237,7 @@ fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 chmod 700 "$MODPATH/state" 2>/dev/null
 chmod 600 "$MODPATH/state/install_key" 2>/dev/null
+[ -f "$MODPATH/state/server_token" ] && chmod 600 "$MODPATH/state/server_token" 2>/dev/null
 set_perm "$MODPATH/bin/susfs_insmod" 0 0 0755
 set_perm "$MODPATH/bin/ksu_susfs_good" 0 0 0755
 

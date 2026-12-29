@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import * as api from "../src/api";
 
 vi.mock("../src/api", () => ({
+  VALID_PKG_RE: /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/,
   listInstalledPackagesFast: vi.fn(),
   listAppNames: vi.fn(),
   fetchAppIcons: vi.fn(),
@@ -118,5 +119,33 @@ describe("AppPicker progressive loading", () => {
     await flushPromises();
     expect(api.fetchAppIcons).toHaveBeenCalledTimes(2);
     expect(w.find("img.app-icon").attributes("src")).toBe("data:image/webp;base64,GOOD");
+  });
+
+  it("does not retry iconless packages returned in map, retries rejected batch once, and supports hyphenated packages", async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.listInstalledPackagesFast).mockResolvedValue([
+      { package: "com.noicon.pkg", label: "com.noicon.pkg", icon: "", system: false },
+      { package: "com.example-theme.overlay", label: "com.example-theme.overlay", icon: "", system: false },
+    ]);
+    vi.mocked(api.listAppNames).mockResolvedValue([
+      { package: "com.noicon.pkg", label: "No Icon", icon: "", system: false },
+      { package: "com.example-theme.overlay", label: "Theme Overlay", icon: "", system: false },
+    ]);
+    vi.mocked(api.fetchAppIcons)
+      .mockRejectedValueOnce(new Error("transient"))
+      .mockResolvedValueOnce({
+        "com.noicon.pkg": { icon: "" },
+        "com.example-theme.overlay": { icon: "data:image/webp;base64,OK" },
+      });
+
+    const w = await mountPicker();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(150);
+    await flushPromises();
+
+    expect(api.fetchAppIcons).toHaveBeenCalledTimes(2);
+    expect(api.fetchAppIcons).toHaveBeenNthCalledWith(1, ["com.noicon.pkg", "com.example-theme.overlay"]);
+    expect(api.fetchAppIcons).toHaveBeenNthCalledWith(2, ["com.noicon.pkg", "com.example-theme.overlay"]);
+    expect(w.find("img.app-icon").attributes("src")).toBe("data:image/webp;base64,OK");
   });
 });

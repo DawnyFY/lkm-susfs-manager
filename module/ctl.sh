@@ -747,7 +747,7 @@ case "$1" in
         case "$_arc" in
             0|5) [ "$_lrc" = "0" ] && susfs_kernel_ready && clear_boot_guard ;;
         esac
-        if [ "$_lrc" != "0" ] || [ "$_arc" != "0" ]; then ( report_failure "manual_failed" >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true; fi
+        if [ "$_lrc" != "0" ] || [ "$_arc" != "0" ]; then ( report_failure "manual_failed" >/dev/null 2>&1 & ) 2>/dev/null || true; fi
         exit "$_arc"
         ;;
     apply)
@@ -756,7 +756,7 @@ case "$1" in
         case "$_arc" in
             0|5) susfs_kernel_ready && clear_boot_guard ;;
         esac
-        if [ "$_arc" != "0" ]; then ( report_failure "apply_failed" >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true; fi
+        if [ "$_arc" != "0" ]; then ( report_failure "apply_failed" >/dev/null 2>&1 & ) 2>/dev/null || true; fi
         exit "$_arc"
         ;;
     pid_guard_bundle)
@@ -1235,7 +1235,7 @@ case "$1" in
             0|5) susfs_kernel_ready && clear_boot_guard ;;
         esac
         if [ "$_sa_arc" != "0" ] && [ "$_sa_arc" != "5" ]; then
-            ( report_failure "apply_failed" >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true
+            ( report_failure "apply_failed" >/dev/null 2>&1 & ) 2>/dev/null || true
         fi
         printf 'rules=%s\napply_fails=%s\napply_result=%s\napply_code=%s\nkernel_bl_hide_status=%s\nprop_spoof_status=%s\nproc_view_runtime=%s\n' \
             "$_sa_rules" "$_sa_fails" "${_sa_res:-unknown}" "$_sa_arc" "$_sa_bl" "$_sa_pp" "$_sa_pv"
@@ -1507,9 +1507,9 @@ case "$1" in
         else
             # setsid 脱离当前会话，避免父 shell 退出时被 SIGHUP 打断（实测会 Hangup）
             if [ -x /system/bin/setsid ]; then
-                setsid sh "$MODDIR/ctl.sh" report_install >> "$STATE/stats.log" 2>&1 &
+                setsid sh "$MODDIR/ctl.sh" report_install >/dev/null 2>&1 &
             else
-                ( report_install >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true
+                ( report_install >/dev/null 2>&1 & ) 2>/dev/null || true
             fi
         fi
         echo "saved"

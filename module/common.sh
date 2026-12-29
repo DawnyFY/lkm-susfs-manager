@@ -1269,13 +1269,17 @@ report_failure() {
     _rf_body="{\"version\":\"$_rf_ver\",\"version_code\":$_rf_vc,\"kind\":\"$_rf_kind\",\"log_b64\":\"$_rf_b64\"}"
     # 这条网络到服务端的往返可能 >20s，重试一次再放弃（调用方都是后台子 shell）
     _rf_ok=0
+    _rf_rc=0
     for _rf_try in 1 2; do
+        _rf_rc=0
         if "$_rf_curl" -fsS --connect-timeout 10 --max-time 30 \
             -A "LKM-SUSFS/${_rf_ver:-unknown}" \
             -H "authorization: Bearer $_rf_tok" \
             -H 'content-type: application/json' -X POST --data "$_rf_body" "$_rf_url" >/dev/null 2>&1; then
             _rf_ok=1
             break
+        else
+            _rf_rc=$?
         fi
         [ "$_rf_try" = "1" ] && sleep 2
     done
@@ -1283,7 +1287,7 @@ report_failure() {
         printf '%s\n' "$_rf_sig" >> "$_rf_marker" 2>/dev/null
         stats_log "failure report: uploaded kind=$_rf_kind try=$_rf_try"
     else
-        stats_log "failure report: upload failed kind=$_rf_kind tries=$_rf_try"
+        stats_log "failure report: upload failed kind=$_rf_kind tries=$_rf_try rc=$_rf_rc"
     fi
 }
 
@@ -1324,15 +1328,26 @@ report_install() {
     _st_body="{\"install_id\":\"$_st_id\",\"version\":\"$_st_ver\",\"version_code\":$_st_vc,\"kernel_release\":\"$_st_krel\",\"kernel_version\":\"$_st_kver\"}"
     # 首次请求可能超时（这条网络往返可达 25s），重试一次再放弃
     _st_resp=""
+    _st_rc=0
     for _st_try in 1 2; do
+        _st_rc=0
         _st_resp=$("$_st_curl" -fsS --connect-timeout 10 --max-time 30 \
             -A "LKM-SUSFS/${_st_ver:-unknown}" \
             -H 'content-type: application/json' -X POST --data "$_st_body" "$_st_url" 2>/dev/null) && break
+        _st_rc=$?
         _st_resp=""
-        [ "$_st_try" = "1" ] && sleep 2
+        if [ "$_st_try" = "1" ]; then
+            if [ -z "${STATS_CURL:-}" ] && [ "${AUTOLOAD:-0}" = "1" ]; then
+                sleep 12
+            elif [ -n "${STATS_CURL:-}" ]; then
+                sleep "${STATS_RETRY_DELAY:-1}"
+            else
+                sleep 2
+            fi
+        fi
     done
     if [ -z "$_st_resp" ]; then
-        stats_log "stats: request failed tries=$_st_try"
+        stats_log "stats: request failed tries=$_st_try rc=$_st_rc"
         return 1
     fi
     _st_token=$(printf '%s' "$_st_resp" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
@@ -2996,13 +3011,14 @@ cfg_ensure_missing_keys() {
 dmesg_crash_capture() {
     _dc_bin=${DMESG_BIN:-dmesg}
     command -v "$_dc_bin" >/dev/null 2>&1 || return 0
-    _dc_hit=$("$_dc_bin" 2>/dev/null | grep -cE "cut here|Kernel panic|Internal error|Unable to handle|BUG: ")
+    _dc_pat="cut here|CFI failure|Kernel panic|Internal error|Unable to handle|BUG: "
+    _dc_hit=$("$_dc_bin" 2>/dev/null | grep -cE "$_dc_pat")
     case "$_dc_hit" in ''|*[!0-9]*) return 0 ;; esac
     [ "$_dc_hit" = "0" ] && return 0
     _dc_out="$STATE/crash_dmesg.txt"
     {
         printf '# captured %s boot=%s\n' "$(date '+%F %T' 2>/dev/null)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
-        "$_dc_bin" 2>/dev/null | grep -E -A40 "cut here|Kernel panic|Internal error|Unable to handle" | head -n 240
+        "$_dc_bin" 2>/dev/null | grep -E -A40 "$_dc_pat" | head -n 240
     } > "$_dc_out" 2>/dev/null
     echo "[!] dmesg 里有 $_dc_hit 处内核告警，已存 state/crash_dmesg.txt（pstore 为空时这是唯一证据）"
     grep -E "WARNING:|Call trace|^[.*] [a-zA-Z_]+\+" "$_dc_out" 2>/dev/null | head -n 3

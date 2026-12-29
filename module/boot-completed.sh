@@ -51,7 +51,7 @@ _cf_gate || { clear_boot_guard_keep_pause; echo "=== [$(now_stamp)] boot-complet
 cfg_ensure
 cfg_load
 # 匿名安装统计：只申请一次，后台执行，不阻塞开机；开关关闭时不发请求
-( report_install >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true
+( AUTOLOAD=1 report_install >/dev/null 2>&1 & ) 2>/dev/null || true
 # 配置不能改变模块路径与状态目录
 MODDIR=/data/adb/modules/susfs_allinone
 CONFIG=$MODDIR/config
@@ -79,6 +79,7 @@ fi
 
 # 只执行一次应用；只有真正跑完（rc=0）才认为本次启动成功，清除守卫标记。
 # 开机早期尚不存在的应用数据目录不会重试，需要时在 WebUI 手动「加载并应用」补一次。
+dmesg_crash_capture >/dev/null 2>&1 || true
 AUTOLOAD=1 sh "$MODDIR/apply.sh"
 rc=$?
 case "$rc" in
@@ -90,7 +91,7 @@ esac
 _ar=$(cat "$STATE/apply_result" 2>/dev/null)
 case "$_ar" in
     success|skipped) ;;
-    *) ( report_failure "apply_${_ar:-failed}" >> "$STATE/stats.log" 2>&1 & ) 2>/dev/null || true ;;
+    *) ( report_failure "apply_${_ar:-failed}" >/dev/null 2>&1 & ) 2>/dev/null || true ;;
 esac
 case "$rc" in
     0|5) printf '%s %s\n' "$(date '+%F %T' 2>/dev/null)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" > "$STATE/boot_stage_completed" 2>/dev/null ;;

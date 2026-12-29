@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { fetchAppIcons, listAppNames, listInstalledApps, listInstalledPackagesFast, type AppEntry } from "../api";
+import { VALID_PKG_RE, fetchAppIcons, listAppNames, listInstalledApps, listInstalledPackagesFast, type AppEntry } from "../api";
 import { t } from "../i18n";
 
 const props = defineProps<{ open: boolean; title: string; hint?: string; selected: string[] }>();
@@ -108,7 +108,7 @@ async function fillIcons(): Promise<void> {
   try {
     while (props.open && seq === loadSeq) {
       const todo = displayed.value.filter(
-        (a) => !a.icon && !triedIcons.has(a.package) && /^[A-Za-z0-9_.]+$/.test(a.package),
+        (a) => !a.icon && !triedIcons.has(a.package) && VALID_PKG_RE.test(a.package) && !a.package.includes("..") && !a.package.endsWith("."),
       );
       if (!todo.length) break;
       const isRetry = todo.some((a) => retriedIcons.has(a.package));
@@ -116,10 +116,12 @@ async function fillIcons(): Promise<void> {
       const ids = batch.map((a) => a.package);
       for (const id of ids) triedIcons.add(id);
       let map: Record<string, { icon: string; label?: string }> = {};
+      let fetchFailed = false;
       try {
         map = await fetchAppIcons(ids);
       } catch {
         map = {};
+        fetchFailed = true;
       }
       if (!props.open || seq !== loadSeq) break;
       const curApps = apps.value;
@@ -135,7 +137,8 @@ async function fillIcons(): Promise<void> {
           if (res?.icon) cItem.icon = res.icon;
           if (res?.label && res.label !== id && cItem.label === id) cItem.label = res.label;
         }
-        if ((!res || !res.icon) && !retriedIcons.has(id)) {
+        const hasKey = !!map && Object.prototype.hasOwnProperty.call(map, id);
+        if ((fetchFailed || !hasKey) && !retriedIcons.has(id)) {
           retriedIcons.add(id);
           triedIcons.delete(id);
         }
@@ -147,7 +150,7 @@ async function fillIcons(): Promise<void> {
     if (
       props.open &&
       seq === loadSeq &&
-      displayed.value.some((a) => !a.icon && !triedIcons.has(a.package) && /^[A-Za-z0-9_.]+$/.test(a.package))
+      displayed.value.some((a) => !a.icon && !triedIcons.has(a.package) && VALID_PKG_RE.test(a.package) && !a.package.includes("..") && !a.package.endsWith("."))
     ) {
       void fillIcons();
     }

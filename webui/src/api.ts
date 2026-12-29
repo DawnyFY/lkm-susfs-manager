@@ -114,8 +114,10 @@ export async function listAppNames(): Promise<AppEntry[]> {
   return parseAppListLines(raw);
 }
 
+export const VALID_PKG_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
 export async function fetchAppIcons(pkgs: string[]): Promise<Record<string, { icon: string; label?: string }>> {
-  const valid = pkgs.filter((p) => /^[A-Za-z0-9_.]+$/.test(p));
+  const valid = pkgs.filter((p) => VALID_PKG_RE.test(p) && !p.includes("..") && !p.endsWith("."));
   if (!valid.length) return {};
   const raw = await exec(`${APPLIST_CMD} --icons ${valid.join(" ")} 2>/dev/null`, 12000);
   const out: Record<string, { icon: string; label?: string }> = {};

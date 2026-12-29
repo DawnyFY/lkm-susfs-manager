@@ -54,17 +54,30 @@ conf_hash() { cksum "$CONF" 2>/dev/null | awk '{print $1 "-" $2}'; }
 # 规则命中多少个进程（只读 /proc，纯观测）：让 status 有可核对的事实。
 # 优化点：单次 grep + awk 扫 /proc/[0-9]*/status（零逐进程 fork，实测千余进程 ~0.5s，
 # 以前逐进程 cat+stat 超过 20s 会被外层 timeout 截断），结果缓存 30 秒。
+_pg_mono_sec() {
+    _pm_up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null | cut -d. -f1)
+    case "$_pm_up" in
+        ''|*[!0-9]*) date +%s 2>/dev/null ;;
+        *) printf '%s' "$_pm_up" ;;
+    esac
+}
 count_matched() {
     _cm_cache="$STATE/pid_guard.matched"
+    _cm_cur_bid=$(cat "${PG_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)
     if [ -s "$_cm_cache" ]; then
-        read -r _cm_n _cm_ts  2>/dev/null < "$_cm_cache"
+        read -r _cm_n _cm_ts _cm_bid 2>/dev/null < "$_cm_cache"
         case "$_cm_n$_cm_ts" in
             ''|*[!0-9]*) ;;
             *)
-                _cm_now=$(date +%s 2>/dev/null)
+                _cm_now=$(_pg_mono_sec)
                 case "$_cm_now" in
                     ''|*[!0-9]*) ;;
-                    *) [ $((_cm_now - _cm_ts)) -lt 30 ] && { echo "$_cm_n"; return 0; } ;;
+                    *)
+                        if [ -n "$_cm_bid" ] && [ "$_cm_bid" = "$_cm_cur_bid" ] \
+                           && [ "$_cm_now" -ge "$_cm_ts" ] && [ $((_cm_now - _cm_ts)) -lt 30 ]; then
+                            echo "$_cm_n"; return 0
+                        fi
+                        ;;
                 esac
                 ;;
         esac
@@ -125,7 +138,7 @@ count_matched() {
             ' 2>/dev/null)
         case "$_cm_n" in ''|*[!0-9]*) _cm_n=0 ;; esac
     fi
-    printf '%s %s\n' "$_cm_n" "$(date +%s 2>/dev/null)" > "$_cm_cache" 2>/dev/null
+    printf '%s %s %s\n' "$_cm_n" "$(_pg_mono_sec)" "$_cm_cur_bid" > "$_cm_cache" 2>/dev/null
     echo "$_cm_n"
 }
 write_status() {
@@ -403,7 +416,6 @@ PREV=$(cat "$STATE/pid_guard.conf_hash" 2>/dev/null)
 if loaded && [ -n "$HASH" ] && [ "$HASH" = "$PREV" ]; then
     hide_self
     _pg_be=$(cat "$SYS_MOD/$MODNAME/parameters/backend" 2>/dev/null || true)
-    write_status ok "$KMI_FULL" "$SHORT" 0 "" "$_pg_be"
     write_status ok "$KMI_FULL" "$SHORT" 0 "$(count_matched)" "$_pg_be"
     exit 0
 fi
