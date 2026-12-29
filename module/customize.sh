@@ -61,13 +61,17 @@ fi
 # 先备份出厂模板：下面「保留配置」会用用户旧配置覆盖 config/pid_guard.conf，
 # 而 1.2.8 的默认值迁移需要用到新模板本身
 _pg_tpl_bak="$MODPATH/config/.pid_guard.conf.new"
-[ -f "$MODPATH/config/pid_guard.conf" ] && cp -f "$MODPATH/config/pid_guard.conf" "$_pg_tpl_bak" 2>/dev/null
+_copy_cfg_req() {
+    cp -f "$1" "$2" 2>/dev/null && return 0
+    abort "- 配置迁移失败: ${1##*/}，已停止安装"
+}
+[ -f "$MODPATH/config/pid_guard.conf" ] && _copy_cfg_req "$MODPATH/config/pid_guard.conf" "$_pg_tpl_bak"
 INSTALLED=/data/adb/modules/susfs_allinone
 COPIED_CONFIG=0
 if [ -d "$INSTALLED/config" ]; then
     for _f in config.ini pid_guard.conf prop_spoof.conf sus_path.txt sus_path_loop.txt sus_mount.txt try_umount.txt hide_modules.txt skip_hide.txt sus_map.txt allow_lkm_on_kernelpatch; do
         if [ -f "$INSTALLED/config/$_f" ]; then
-            cp -f "$INSTALLED/config/$_f" "$MODPATH/config/$_f" 2>/dev/null && COPIED_CONFIG=1 && ui_print "- 保留配置: $_f"
+            _copy_cfg_req "$INSTALLED/config/$_f" "$MODPATH/config/$_f" && COPIED_CONFIG=1 && ui_print "- 保留配置: $_f"
         fi
     done
     # 1.2.8：Probe PID Guard 默认改为关闭。只有旧配置仍是 1.2.7 出厂原样才迁移；
@@ -83,7 +87,7 @@ target_comms=probe-*,canProbe*,ivecheck*
 # never match these comms
 exclude_comms=nqiunativecheck"
         if [ "$(cat "$INSTALLED/config/pid_guard.conf" 2>/dev/null)" = "$_pg_old" ] && [ -f "$_pg_tpl_bak" ]; then
-            cp -f "$_pg_tpl_bak" "$_pg" 2>/dev/null || true
+            _copy_cfg_req "$_pg_tpl_bak" "$_pg"
             ui_print "- Probe PID Guard 默认已改为关闭（旧配置为出厂原样，已迁移）"
         fi
     fi
@@ -93,22 +97,21 @@ exclude_comms=nqiunativecheck"
         _dst="$MODPATH/config/config.ini"
         _tmp="$MODPATH/config/config.ini.migrate"
         _dropped=0
-        : > "$_tmp" 2>/dev/null
+        : > "$_tmp" 2>/dev/null || abort "- 配置迁移失败: 创建临时文件失败"
         while IFS= read -r _line || [ -n "$_line" ]; do
             case "$_line" in
-                ""|"#"*) printf '%s\n' "$_line" >> "$_tmp" ;;
-                [A-Za-z_]*=*) printf '%s\n' "$_line" >> "$_tmp" ;;
+                ""|"#"*) printf '%s\n' "$_line" >> "$_tmp" || abort "- 配置迁移失败: 写入临时文件失败" ;;
+                [A-Za-z_]*=*) printf '%s\n' "$_line" >> "$_tmp" || abort "- 配置迁移失败: 写入临时文件失败" ;;
                 *) _dropped=$((_dropped + 1)) ;;
             esac
         done < "$INSTALLED/config/config.sh"
         if [ -s "$_tmp" ]; then
-            # mv 失败必须说出来：以前不检查返回值，照样打印「已迁移」并置 COPIED_CONFIG=1，
-            # 实际 config.ini 没生成，后续 cfg_ensure 用默认值顶上，用户表现为「配置全变默认」。
+            # mv 失败必须中止：避免后续 cfg_ensure 用默认值静默覆盖用户旧配置
             if ! mv -f "$_tmp" "$_dst"; then
                 rm -f "$_tmp"
-                ui_print "- [!] 旧配置迁移失败（无法写入 config.ini），原 config.sh 已保留"
+                abort "- [!] 旧配置迁移失败（无法写入 config.ini），原 config.sh 已保留"
             else
-                cp -f "$INSTALLED/config/config.sh" "$MODPATH/config/config.sh.bak" 2>/dev/null
+                cp -f "$INSTALLED/config/config.sh" "$MODPATH/config/config.sh.bak" 2>/dev/null || ui_print "- [!] 备份 config.sh.bak 失败（不影响升级）"
                 COPIED_CONFIG=1
                 ui_print "- 已迁移旧配置 config.sh -> config.ini"
                 [ "$_dropped" -gt 0 ] && ui_print "- 迁移时丢弃 $_dropped 行非 KEY=VALUE 内容"
@@ -117,22 +120,30 @@ exclude_comms=nqiunativecheck"
             rm -f "$_tmp"
         fi
     fi
-    # 保留归属清单：丢了会让 replace_rules=1 退化为"按配置清理"
+    # 保留归属清单：丢了会让 replace_rules=1 退化为"按配置清理"；state 属可选运行态，失败仅告警
     mkdir -p "$MODPATH/state" 2>/dev/null
     if [ -s "$INSTALLED/state/install_key" ]; then
-        cp -f "$INSTALLED/state/install_key" "$MODPATH/state/install_key" 2>/dev/null && chmod 600 "$MODPATH/state/install_key" 2>/dev/null && ui_print "- 保留安装密钥"
+        if cp -f "$INSTALLED/state/install_key" "$MODPATH/state/install_key" 2>/dev/null; then
+            chmod 600 "$MODPATH/state/install_key" 2>/dev/null
+            ui_print "- 保留安装密钥"
+        else
+            ui_print "- [!] 保留运行状态失败: state/install_key（不影响升级）"
+        fi
     fi
     for _sf in our_paths.txt hide_mounts_added.txt sus_map_added.txt hidden_apps_paths.txt migrated_avc_132 force_bl_unlocked; do
         if [ -f "$INSTALLED/state/$_sf" ]; then
-            cp -f "$INSTALLED/state/$_sf" "$MODPATH/state/$_sf" 2>/dev/null \
-                && ui_print "- 保留规则清单: state/$_sf"
+            if cp -f "$INSTALLED/state/$_sf" "$MODPATH/state/$_sf" 2>/dev/null; then
+                ui_print "- 保留规则清单: state/$_sf"
+            else
+                ui_print "- [!] 保留运行状态失败: state/$_sf（不影响升级）"
+            fi
         fi
     done
 elif [ -f /data/adb/susfs4ksu/sus_path.txt ]; then
     # 首次安装：继承旧 susfs4ksu 的规则文件
     for _f in sus_path sus_mount try_umount; do
         if [ -f "/data/adb/susfs4ksu/$_f.txt" ]; then
-            cp -f "/data/adb/susfs4ksu/$_f.txt" "$MODPATH/config/$_f.txt" && COPIED_CONFIG=1
+            _copy_cfg_req "/data/adb/susfs4ksu/$_f.txt" "$MODPATH/config/$_f.txt" && COPIED_CONFIG=1
         fi
     done
     [ -s "$MODPATH/config/hide_modules.txt" ] || echo "kernelsu" > "$MODPATH/config/hide_modules.txt"

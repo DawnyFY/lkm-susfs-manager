@@ -429,18 +429,16 @@ if [ "$rc" != "0" ]; then
     # KernelSU 的 ksud insmod 走 KSU_IOCTL_LOOKUP_SYMBOLS（内核侧解析），可绕过用户态 kallsyms 限制。
     case "$_ins_out" in
         *"zero address"*|*"kptr_restrict"*|*"cannot read /proc/kallsyms"*)
-            _ksud=""
-            for _c in /data/adb/ksu/bin/ksud /data/adb/ksud; do
-                [ -x "$_c" ] && { _ksud=$_c; break; }
-            done
-            [ -n "$_ksud" ] || _ksud=$(command -v ksud 2>/dev/null)
-            if [ -n "$_ksud" ]; then
-                echo "[i] kallsyms 地址不可读，回退 KernelSU ksud insmod（内核侧符号解析）"
+            _kp_tried=""
+            for _kp_c in /data/adb/ksu/bin/ksud /data/adb/ksud "$(command -v ksud 2>/dev/null)" /data/adb/ap/bin/apd; do
+                [ -n "$_kp_c" ] && [ -x "$_kp_c" ] || continue
+                echo "[i] kallsyms 地址不可读，回退 $_kp_c insmod（内核侧符号解析）"
                 if command -v timeout >/dev/null 2>&1; then
-                    _ins2=$(timeout 12 "$_ksud" insmod "$KO" expose_proc=1 2>&1); rc2=$?
+                    _ins2=$(timeout 12 "$_kp_c" insmod "$KO" expose_proc=1 2>&1); rc2=$?
                 else
-                    _ins2=$("$_ksud" insmod "$KO" expose_proc=1 2>&1); rc2=$?
+                    _ins2=$("$_kp_c" insmod "$KO" expose_proc=1 2>&1); rc2=$?
                 fi
+                _kp_tried="$_kp_tried $_kp_c(rc=$rc2)"
                 printf '%s\n' "$_ins2"
                 _SUSFS_KIND=""
                 if susfs_kernel_ready; then
@@ -448,13 +446,15 @@ if [ "$rc" != "0" ]; then
                     rc2=0
                 fi
                 if [ "$rc2" = "0" ]; then
-                    echo "[i] KernelSU ksud insmod 加载成功"
+                    echo "[i] $_kp_c insmod 加载成功"
                     rc=0
+                    break
                 else
-                    echo "[!] KernelSU ksud insmod 也失败 (rc=$rc2)"
+                    echo "[!] $_kp_c insmod 也失败 (rc=$rc2)"
                 fi
-            else
-                echo "[!] 未找到 ksud，无法回退内核侧符号解析"
+            done
+            if [ "$rc" != "0" ] && [ -z "$_kp_tried" ]; then
+                echo "[!] 未找到 ksud/apd，无法回退内核侧符号解析"
             fi
             ;;
     esac

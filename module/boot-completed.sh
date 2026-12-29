@@ -26,8 +26,12 @@ _bc_ensure_pid_guard() {
         [ -n "$_bc_rel" ] || _bc_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         _bc_kmi=$(select_kmi "$_bc_rel" "$MODDIR" 2>/dev/null) || _bc_kmi=""
     fi
-    if sh "$MODDIR/pid_guard.sh" "${_bc_kmi:-unknown}" >/dev/null 2>&1 && [ -d /sys/module/generic_pid_guard ]; then
+    sh "$MODDIR/pid_guard.sh" "${_bc_kmi:-unknown}" >/dev/null 2>&1
+    _bc_pg_rc=$?
+    if [ "$_bc_pg_rc" -eq 0 ] && [ -d /sys/module/generic_pid_guard ]; then
         rm -f "$STATE/pid_guard.loading" 2>/dev/null
+    elif [ "$_bc_pg_rc" -ne 0 ]; then
+        echo "[!] [$(now_stamp)] PID Guard 启动脚本返回非零状态: rc=$_bc_pg_rc（详见 load.log 与 state/pid_guard.status）" >> "$MODDIR/load.log" 2>/dev/null
     fi
 }
 

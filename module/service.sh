@@ -25,8 +25,12 @@ _sv_ensure_pid_guard() {
         [ -n "$_sv_rel" ] || _sv_rel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)
         _sv_kmi=$(select_kmi "$_sv_rel" "$MODDIR" 2>/dev/null) || _sv_kmi=""
     fi
-    if sh "$MODDIR/pid_guard.sh" "${_sv_kmi:-unknown}" >/dev/null 2>&1 && [ -d /sys/module/generic_pid_guard ]; then
+    sh "$MODDIR/pid_guard.sh" "${_sv_kmi:-unknown}" >/dev/null 2>&1
+    _sv_pg_rc=$?
+    if [ "$_sv_pg_rc" -eq 0 ] && [ -d /sys/module/generic_pid_guard ]; then
         rm -f "$STATE/pid_guard.loading" 2>/dev/null
+    elif [ "$_sv_pg_rc" -ne 0 ]; then
+        echo "[!] [$(now_stamp)] PID Guard 启动脚本返回非零状态: rc=$_sv_pg_rc（详见 load.log 与 state/pid_guard.status）" >> "$MODDIR/load.log" 2>/dev/null
     fi
 }
 

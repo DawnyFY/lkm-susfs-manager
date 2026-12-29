@@ -1,29 +1,58 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { listInstalledApps, type AppEntry } from "../api";
+import { fetchAppIcons, listAppNames, listInstalledApps, listInstalledPackagesFast, type AppEntry } from "../api";
 import { t } from "../i18n";
 
 const props = defineProps<{ open: boolean; title: string; hint?: string; selected: string[] }>();
 const emit = defineEmits<{ (e: "close"): void; (e: "confirm", packages: string[]): void }>();
 
 let cache: AppEntry[] | null = null;
+let namesLoaded = false;
 const apps = ref<AppEntry[]>([]);
 const loading = ref(false);
 const error = ref("");
 const query = ref("");
 const chosen = ref<string[]>([]);
+const pinnedOnOpen = ref<Set<string>>(new Set());
 const showSystem = ref(false);
 const visibleCount = ref(60);
+const triedIcons = new Set<string>();
+const retriedIcons = new Set<string>();
+let iconBusy = false;
+let loadSeq = 0;
+
+function mergeEntries(incoming: AppEntry[]): void {
+  const map = new Map<string, AppEntry>();
+  for (const item of cache || []) map.set(item.package, { ...item });
+  for (const item of incoming) {
+    const prev = map.get(item.package);
+    if (prev) {
+      map.set(item.package, {
+        package: item.package,
+        label: item.label && item.label !== item.package ? item.label : prev.label,
+        icon: item.icon || prev.icon,
+        system: item.system,
+      });
+    } else {
+      map.set(item.package, { ...item });
+    }
+  }
+  const merged = Array.from(map.values());
+  if (merged.length) {
+    cache = merged;
+    apps.value = merged;
+  }
+}
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  const base = showSystem.value ? apps.value : apps.value.filter((a) => !a.system || chosen.value.includes(a.package));
+  const pinned = pinnedOnOpen.value;
+  const base = showSystem.value ? apps.value : apps.value.filter((a) => !a.system || pinned.has(a.package));
   const list = q ? base.filter((a) => a.label.toLowerCase().includes(q) || a.package.toLowerCase().includes(q)) : base;
-  const sel = new Set(chosen.value);
   return [...list].sort((a, b) => {
-    const as = sel.has(a.package) ? 0 : 1;
-    const bs = sel.has(b.package) ? 0 : 1;
+    const as = pinned.has(a.package) ? 0 : 1;
+    const bs = pinned.has(b.package) ? 0 : 1;
     if (as !== bs) return as - bs;
     return a.label.localeCompare(b.label);
   });
@@ -42,6 +71,7 @@ function onListScroll(ev: Event): void {
 
 function clearSelection(): void {
   chosen.value = [];
+  pinnedOnOpen.value = new Set();
 }
 
 watch(query, () => {
@@ -58,21 +88,131 @@ function confirm(): void {
   emit("confirm", [...chosen.value]);
 }
 
-async function load(): Promise<void> {
-  if (cache) {
-    apps.value = cache;
-    return;
+function onIconError(pkg: string): void {
+  const list = apps.value;
+  const item = list.find((a) => a.package === pkg);
+  if (item) item.icon = "";
+  const cached = cache?.find((a) => a.package === pkg);
+  if (cached) cached.icon = "";
+  if (!retriedIcons.has(pkg)) {
+    retriedIcons.add(pkg);
+    triedIcons.delete(pkg);
+    void fillIcons();
   }
-  if (loading.value) return;
-  loading.value = true;
+}
+
+async function fillIcons(): Promise<void> {
+  if (iconBusy || !props.open) return;
+  iconBusy = true;
+  const seq = loadSeq;
+  try {
+    while (props.open && seq === loadSeq) {
+      const todo = displayed.value.filter(
+        (a) => !a.icon && !triedIcons.has(a.package) && /^[A-Za-z0-9_.]+$/.test(a.package),
+      );
+      if (!todo.length) break;
+      const isRetry = todo.some((a) => retriedIcons.has(a.package));
+      const batch = (isRetry ? todo.filter((a) => retriedIcons.has(a.package)) : todo).slice(0, 16);
+      const ids = batch.map((a) => a.package);
+      for (const id of ids) triedIcons.add(id);
+      let map: Record<string, { icon: string; label?: string }> = {};
+      try {
+        map = await fetchAppIcons(ids);
+      } catch {
+        map = {};
+      }
+      if (!props.open || seq !== loadSeq) break;
+      const curApps = apps.value;
+      for (const id of ids) {
+        const res = map?.[id];
+        const target = curApps.find((a) => a.package === id);
+        if (target) {
+          if (res?.icon) target.icon = res.icon;
+          if (res?.label && res.label !== id && target.label === id) target.label = res.label;
+        }
+        const cItem = cache?.find((a) => a.package === id);
+        if (cItem) {
+          if (res?.icon) cItem.icon = res.icon;
+          if (res?.label && res.label !== id && cItem.label === id) cItem.label = res.label;
+        }
+        if ((!res || !res.icon) && !retriedIcons.has(id)) {
+          retriedIcons.add(id);
+          triedIcons.delete(id);
+        }
+      }
+      await new Promise((r) => setTimeout(r, 35));
+    }
+  } finally {
+    iconBusy = false;
+    if (
+      props.open &&
+      seq === loadSeq &&
+      displayed.value.some((a) => !a.icon && !triedIcons.has(a.package) && /^[A-Za-z0-9_.]+$/.test(a.package))
+    ) {
+      void fillIcons();
+    }
+  }
+}
+
+watch(displayed, () => {
+  if (props.open && namesLoaded) void fillIcons();
+});
+
+async function load(): Promise<void> {
+  const seq = ++loadSeq;
+  triedIcons.clear();
+  retriedIcons.clear();
+  if (cache && cache.length) {
+    apps.value = cache;
+    loading.value = false;
+    if (namesLoaded) {
+      void fillIcons();
+      return;
+    }
+  } else {
+    loading.value = true;
+  }
   error.value = "";
   try {
-    cache = await listInstalledApps();
-    apps.value = cache;
+    if (!cache || !cache.length) {
+      try {
+        const fast = await listInstalledPackagesFast();
+        if (seq !== loadSeq) return;
+        if (fast.length) {
+          mergeEntries(fast);
+          loading.value = false;
+        }
+      } catch {
+        /* continue to helper */
+      }
+    }
+    try {
+      const named = await listAppNames();
+      if (seq !== loadSeq) return;
+      if (named.length) {
+        mergeEntries(named);
+        namesLoaded = true;
+        loading.value = false;
+        void fillIcons();
+        return;
+      }
+    } catch {
+      /* fallback to full helper */
+    }
+    const full = await listInstalledApps();
+    if (seq !== loadSeq) return;
+    if (full.length) {
+      mergeEntries(full);
+      namesLoaded = true;
+    } else if (!cache || !cache.length) {
+      error.value = t("app_picker.load_failed");
+    }
   } catch (e) {
-    error.value = t("app_picker.load_failed") + ": " + (e as Error).message;
+    if (seq === loadSeq && (!cache || !cache.length)) {
+      error.value = t("app_picker.load_failed") + ": " + (e as Error).message;
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -85,6 +225,7 @@ watch(
   (open) => {
     if (open) {
       chosen.value = [...props.selected];
+      pinnedOnOpen.value = new Set(props.selected);
       query.value = "";
       showSystem.value = false;
       visibleCount.value = 60;
@@ -93,6 +234,7 @@ watch(
       document.body.classList.add("modal-open");
       void load();
     } else {
+      loadSeq++;
       document.removeEventListener("keydown", onKey);
       document.body.classList.remove("modal-open");
     }
@@ -101,6 +243,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  loadSeq++;
   document.removeEventListener("keydown", onKey);
   document.body.classList.remove("modal-open");
 });
@@ -132,7 +275,7 @@ onBeforeUnmount(() => {
     <div v-else class="app-picker-list" @scroll.passive="onListScroll">
       <label v-for="a in displayed" :key="a.package" class="app-picker-row" :class="{ picked: chosen.includes(a.package) }">
         <input type="checkbox" :checked="chosen.includes(a.package)" @change="toggle(a.package)" />
-        <img v-if="a.icon" :src="a.icon" class="app-icon" alt="" loading="lazy" />
+        <img v-if="a.icon" :src="a.icon" class="app-icon" alt="" loading="lazy" @error="onIconError(a.package)" />
         <span v-else class="app-icon app-icon-empty" aria-hidden="true">?</span>
         <span class="app-text">
           <span class="app-label">{{ a.label }}</span>

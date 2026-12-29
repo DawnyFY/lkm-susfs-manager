@@ -5,6 +5,8 @@
 # 不触碰 /data/adb/modules 下的其它模块。
 MODDIR=/data/adb/modules/susfs_allinone
 
+[ -r "$MODDIR/common.sh" ] && ( . "$MODDIR/common.sh"; stop_lkm_watchdog ) 2>/dev/null || true
+
 log() { echo "[uninstall] $*"; }
 
 # 1) 尽量撤销本模块下发过的 sus_path 规则（LKM 还在的情况下）

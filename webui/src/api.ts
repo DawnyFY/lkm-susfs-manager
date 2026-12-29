@@ -39,47 +39,100 @@ function b64Text(s: string): string {
   }
 }
 
-export async function listInstalledApps(): Promise<AppEntry[]> {
-  try {
-    const raw = await exec("CLASSPATH=/data/adb/modules/susfs_allinone/bin/applist.dex app_process /system/bin AppListHelper2 2>/dev/null");
-    const seen = new Set<string>();
-    const entries: AppEntry[] = [];
-    for (const line of raw.split(/\r?\n/)) {
-      const parts = line.split("\t");
-      if (parts.length < 2 || !parts[0]) continue;
-      const pkg = b64Text(parts[0]);
-      if (!pkg || seen.has(pkg)) continue;
-      seen.add(pkg);
-      const label = b64Text(parts[1] || "") || pkg;
-      entries.push({ package: pkg, label, icon: parts[2] ? "data:image/png;base64," + parts[2] : "", system: parts[3] === "1" });
-    }
-    if (entries.length) return entries;
-  } catch {
-    /* fall through to the package-name only fallback */
+const APPLIST_CMD = "CLASSPATH=/data/adb/modules/susfs_allinone/bin/applist.dex app_process /system/bin AppListHelper2";
+
+function decodeIconData(raw: string): string {
+  if (!raw) return "";
+  if (raw.startsWith("webp:")) return "data:image/webp;base64," + raw.slice(5);
+  return "data:image/png;base64," + raw;
+}
+
+function parseAppListLines(raw: string): AppEntry[] {
+  const seen = new Set<string>();
+  const entries: AppEntry[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const parts = line.split("\t");
+    if (parts.length < 2 || !parts[0]) continue;
+    const pkg = b64Text(parts[0]);
+    if (!pkg || seen.has(pkg)) continue;
+    seen.add(pkg);
+    const label = b64Text(parts[1] || "") || pkg;
+    entries.push({
+      package: pkg,
+      label,
+      icon: decodeIconData(parts[2] || ""),
+      system: parts[3] === "1",
+    });
   }
-  let raw = "";
-  try {
-    raw = await exec("pm list packages 2>/dev/null");
-  } catch {
-    raw = await exec("cmd package list packages 2>/dev/null");
-  }
-  let sysRaw = "";
-  try {
-    sysRaw = await exec("pm list packages -s 2>/dev/null");
-  } catch {
-    sysRaw = "";
-  }
-  const sysSet = new Set<string>();
-  for (const line of sysRaw.split(/\r?\n/)) {
-    const m = line.trim().match(/^package:(.+)$/);
-    if (m) sysSet.add(m[1].trim());
-  }
+  return entries;
+}
+
+function parsePmPackages(raw: string): Set<string> {
   const set = new Set<string>();
   for (const line of raw.split(/\r?\n/)) {
     const m = line.trim().match(/^package:(.+)$/);
     if (m) set.add(m[1].trim());
   }
-  return Array.from(set).sort().map((pkg) => ({ package: pkg, label: pkg, icon: "", system: sysSet.has(pkg) }));
+  return set;
+}
+
+export async function listInstalledPackagesFast(): Promise<AppEntry[]> {
+  let raw = "";
+  try {
+    raw = await exec("pm list packages 2>/dev/null", 12000);
+  } catch {
+    raw = await exec("cmd package list packages 2>/dev/null", 12000);
+  }
+  let sysRaw = "";
+  try {
+    sysRaw = await exec("pm list packages -s 2>/dev/null", 10000);
+  } catch {
+    sysRaw = "";
+  }
+  const sysSet = parsePmPackages(sysRaw);
+  let userSet = new Set<string>();
+  if (!sysSet.size) {
+    try {
+      userSet = parsePmPackages(await exec("pm list packages -3 2>/dev/null", 10000));
+    } catch {
+      userSet = new Set<string>();
+    }
+  }
+  const all = new Set<string>([...parsePmPackages(raw), ...sysSet, ...userSet]);
+  return Array.from(all)
+    .sort()
+    .map((pkg) => ({
+      package: pkg,
+      label: pkg,
+      icon: "",
+      system: sysSet.size ? sysSet.has(pkg) : userSet.size ? !userSet.has(pkg) : false,
+    }));
+}
+
+export async function listAppNames(): Promise<AppEntry[]> {
+  const raw = await exec(`${APPLIST_CMD} --names 2>/dev/null`, 20000);
+  return parseAppListLines(raw);
+}
+
+export async function fetchAppIcons(pkgs: string[]): Promise<Record<string, { icon: string; label?: string }>> {
+  const valid = pkgs.filter((p) => /^[A-Za-z0-9_.]+$/.test(p));
+  if (!valid.length) return {};
+  const raw = await exec(`${APPLIST_CMD} --icons ${valid.join(" ")} 2>/dev/null`, 12000);
+  const out: Record<string, { icon: string; label?: string }> = {};
+  for (const entry of parseAppListLines(raw)) {
+    out[entry.package] = { icon: entry.icon, label: entry.label };
+  }
+  return out;
+}
+
+export async function listInstalledApps(): Promise<AppEntry[]> {
+  try {
+    const entries = parseAppListLines(await exec(`${APPLIST_CMD} 2>/dev/null`, 45000));
+    if (entries.length) return entries;
+  } catch {
+    /* fall through to the package-name only fallback */
+  }
+  return listInstalledPackagesFast();
 }
 
 export async function getStatus(): Promise<Status> {

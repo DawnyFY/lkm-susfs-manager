@@ -29,7 +29,7 @@ export function hasKsu(): boolean {
 }
 
 // 允许 0（成功）与 5（部分成功，apply 用）由调用方自行判断
-export function execCode(cmd: string): Promise<ExecResult> {
+export function execCode(cmd: string, timeoutMs = TIMEOUT_MS): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const k = ksu();
     if (!k || typeof k.exec !== "function") {
@@ -50,7 +50,7 @@ export function execCode(cmd: string): Promise<ExecResult> {
       }
       fn(value);
     };
-    timer = setTimeout(() => finish(reject as (v: unknown) => void, new Error("命令超时（90 秒）")), TIMEOUT_MS);
+    timer = setTimeout(() => finish(reject as (v: unknown) => void, new Error(`命令超时（${Math.round(timeoutMs / 1000)} 秒）`)), timeoutMs);
     (window as unknown as Record<string, unknown>)[name] = (errno: number, stdout: string, stderr: string) => {
       finish(resolve as (v: unknown) => void, {
         code: Number(errno) || 0,
@@ -66,8 +66,8 @@ export function execCode(cmd: string): Promise<ExecResult> {
   });
 }
 
-export async function exec(cmd: string): Promise<string> {
-  const r = await execCode(cmd);
+export async function exec(cmd: string, timeoutMs = TIMEOUT_MS): Promise<string> {
+  const r = await execCode(cmd, timeoutMs);
   if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || "命令失败（code " + r.code + "）");
   return r.stdout;
 }

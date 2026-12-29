@@ -1,6 +1,6 @@
 # LKM SUSFS管理器 v1.3.5
 
-> 产物 45,542,007 B / `0ee975d6c46810f9` / manifest `618eabfd…`（71 文件）
+> 产物 45,545,080 B / `61e099d248bd7ada` / manifest `51d7d93d…`（71 文件）
 
 1.3.5 新增元旦红金主题（`newyear`）与节日徽章，在 fork LKM 中修复 `LSPosed v2.x` 管理器在隐藏 `/data/adb` 时的闪退冲突，修复 fork LKM `spoof_prop` 在 CFI 内核上的必现 panic 重启及 `bl_hide`/`proc_view`/`generic_pid_guard` 在 5.10/5.15 LLVM-CFI + BTI 内核上的 `kretprobe` 崩溃风险，并为 `generic_pid_guard` 增加独立防崩溃循环守卫与 pstore 日志导出。
 
@@ -71,6 +71,12 @@
 - **结构化头部、耗时与降噪**：`load.sh` / `apply.sh` 头部增加 `[v版本 | boot=短ID | boot/manual]`，尾部输出结构化耗时汇总；`apply.sh` 折叠重复的「已存在」与「无命中跳过」噪声；`pid_guard.sh`、`post-fs-data.sh`、`service.sh`、`boot-completed.sh` 补齐时间戳。
 - **读取、导出与清理增强**：`ctl.sh log` 支持 `load` / `apply` / `crash` / `stats` 分区；`export_log` 保证零 `<NUL>`、附带 `crash_dmesg.txt` 与 `stats.log`，刚清理日志后自动回退附带 `.1` 备份；`loadstatus` 兼容含 `<NUL>` 的日志；`clear_log` / `clear_logs` 同步轮转/清理 `stats.log`。
 - **WebUI 日志页升级**：`LogTab.vue` 新增分区切换与告警计数角标、「全部级别 / 告警与错误」筛选、关键词搜索、独立滚动视口（底部按钮常驻可见）、语义行着色、「到底部」与「复制」（兼容老 WebView 回退）。
+
+## 优化：应用选择器、后台看护与升级迁移加固
+
+- **应用选择器三阶段渐进加载**：`AppListHelper2.java`（已重编 `bin/applist.dex`）新增 `--names` 与 `--icons <pkg...>` 模式（优先 WebP 压缩、回收 `Bitmap` 并关闭 `AssetManager`）；`AppPicker.vue` 先秒出包名列表、再异步补应用名、最后按可见批次（16 个/批）补图标且失败重试一次；空结果不再锁死缓存、勾选不触发全量重排；`pm list packages -s/-3` 均失败时不误标系统应用。
+- **后台看护生命周期加固**：`common.sh` 看护进程改为 `pid:ticks` + `cmdline` 身份校验（先剥离 `comm` 防含空格错位），`sleep & wait` 响应 `TERM/INT` 并在模块禁用、暂停、关闭 `auto_load` 或改回 `0` 时自动退出；`uninstall.sh` 卸载时主动调用 `stop_lkm_watchdog`。
+- **升级迁移与启动诊断**：`customize.sh` 核心用户配置迁移失败立即中止升级，防止静默丢配置（可选 `state/*` 仅告警）；`boot-completed.sh` 与 `service.sh` 记录 `pid_guard.sh` 非零退出码；`load.sh` 在 `kptr_restrict` / 全零 `kallsyms` 回退分支补充 APatch `apd insmod`。
 
 ## 已知限制
 

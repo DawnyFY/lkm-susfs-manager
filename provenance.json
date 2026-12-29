@@ -176,7 +176,7 @@
       "modified": "self-developed; pure-reflection Java helper compiled to dex with d8 (min-api 31)",
       "source_directory": "source/applist",
       "assets_sha256": {
-        "bin/applist.dex": "5b781ebb41b1a6fdfec4c4269f41a310d4944bca772e1faa180921892df6d936"
+        "bin/applist.dex": "c7695b5c2b3a42c07826ee5a69f4521135dc43b9034f397829e3cea4f7ac5a91"
       }
     }
   ],

@@ -3372,31 +3372,66 @@ apply_prop_spoof() {
 }
 
 # LKM 掉线看护：KernelSU / APatch（boot-completed.sh）与 Magisk（service.sh）共用。
-# 带 state/watchdog.pid 防重复拉起，关闭标准流避免阻塞管理器脚本管道。
+# 带 PID+启动 tick+cmdline 身份校验防止 PID 复用误判，并在退出/禁用/卸载时干净收尾。
+_wd_identity() {
+    case "${1:-}" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    [ -r "/proc/$1/stat" ] || return 1
+    tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null | grep -Fxq "susfs-watch:$MODDIR" || return 1
+    # 先剥离 "(comm) " 再取第 20 列 starttime，防止 comm 含空格造成列错位
+    _wd_ticks=$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}')
+    case "$_wd_ticks" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s:%s' "$1" "$_wd_ticks"
+}
+
+_wd_owned() {
+    _wd_record=$(cat "$STATE/watchdog.pid" 2>/dev/null) || return 1
+    _wd_owner=${_wd_record%%:*}
+    [ -n "$_wd_record" ] && [ "$(_wd_identity "$_wd_owner")" = "$_wd_record" ]
+}
+
+stop_lkm_watchdog() {
+    if _wd_owned; then
+        kill -TERM "$_wd_owner" 2>/dev/null || :
+    fi
+    rm -f "$STATE/watchdog.pid" 2>/dev/null
+}
+
+_wd_run() {
+    _wd_min=$1
+    _wd_self=$(_wd_identity "$$") || exit 1
+    _wd_sleep=""
+    trap 'if [ -n "$_wd_sleep" ]; then kill "$_wd_sleep" 2>/dev/null; wait "$_wd_sleep" 2>/dev/null; fi; exit 0' TERM INT
+    _wd_n=0
+    while :; do
+        sleep $((_wd_min * 60)) 2>/dev/null &
+        _wd_sleep=$!
+        wait "$_wd_sleep" 2>/dev/null || exit 0
+        _wd_sleep=""
+        [ "$(cat "$STATE/watchdog.pid" 2>/dev/null)" = "$_wd_self" ] || exit 0
+        boot_gate_ok || exit 0
+        [ ! -f "$STATE/autoload_paused" ] || exit 0
+        [ "$(cfg_get auto_load 1 2>/dev/null)" = "1" ] || exit 0
+        _wd_cur=$(cfg_get watchdog_minutes 0 2>/dev/null)
+        case "$_wd_cur" in ''|*[!0-9]*) exit 0 ;; esac
+        [ "$_wd_cur" -gt 0 ] 2>/dev/null || exit 0
+        _wd_n=$((_wd_n + 1))
+        if [ ! -d /sys/module/susfs_guard_lkm ] && [ ! -e /proc/susfs_path ]; then
+            echo "[!] $(now_stamp) LKM 不在（第 $_wd_n 次检查），尝试重载" >> "$MODDIR/apply.log" 2>/dev/null
+            AUTOLOAD=1 sh "$MODDIR/apply.sh" >> "$MODDIR/apply.log" 2>&1 || true
+        fi
+    done
+}
+
 start_lkm_watchdog() {
     _wd_min=${1:-0}
-    case "$_wd_min" in ''|*[!0-9]*) _wd_min=0 ;; esac
+    case "$_wd_min" in ''|*[!0-9]*) return 0 ;; esac
     [ "$_wd_min" -gt 0 ] 2>/dev/null || return 0
-    _wd_pidf="$STATE/watchdog.pid"
-    if [ -f "$_wd_pidf" ]; then
-        _wd_old=$(cat "$_wd_pidf" 2>/dev/null)
-        case "$_wd_old" in
-            ''|*[!0-9]*) ;;
-            *) kill -0 "$_wd_old" 2>/dev/null && return 0 ;;
-        esac
-    fi
-    mkdir -p "$STATE" 2>/dev/null
-    (
-        _wd_n=0
-        while :; do
-            sleep $((_wd_min * 60)) 2>/dev/null || exit 0
-            _wd_n=$((_wd_n + 1))
-            if [ ! -d /sys/module/susfs_guard_lkm ] && [ ! -e /proc/susfs_path ]; then
-                echo "[!] $(now_stamp) LKM 不在（第 $_wd_n 次检查），尝试重载" >> "$MODDIR/apply.log" 2>/dev/null
-                AUTOLOAD=1 sh "$MODDIR/apply.sh" >> "$MODDIR/apply.log" 2>&1 || true
-            fi
-        done
-    ) </dev/null >/dev/null 2>&1 &
-    printf '%s\n' "$!" > "$_wd_pidf" 2>/dev/null
+    mkdir -p "$STATE" 2>/dev/null || return 1
+    _wd_owned && return 0
+    sh -c 'MODDIR=$1; . "$MODDIR/common.sh"; _wd_run "$2"' "susfs-watch:$MODDIR" "$MODDIR" "$_wd_min" </dev/null >/dev/null 2>&1 &
+    _wd_new=$!
+    _wd_id=$(_wd_identity "$_wd_new") || { sleep 1; _wd_id=$(_wd_identity "$_wd_new") || return 1; }
+    _wd_tmp="$STATE/watchdog.pid.tmp.$$"
+    printf '%s\n' "$_wd_id" > "$_wd_tmp" 2>/dev/null && mv -f "$_wd_tmp" "$STATE/watchdog.pid" 2>/dev/null || rm -f "$_wd_tmp" 2>/dev/null
     return 0
 }
