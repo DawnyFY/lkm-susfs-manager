@@ -57,9 +57,10 @@ describe("主题 token 与原版一致", () => {
     expect(css).toMatch(/html\[data-theme="warm"\] \.grid-stats \{[^}]*gap: 1px/);
   });
 
-  it("暖灰窄屏页签在滚动容器之外（order:3，无 sticky/fixed）", () => {
+  it("导航栏位置独立于主题（data-nav-pos=bottom 时 order:3，无 sticky/fixed）", () => {
     // 用「固定高度 + 内容区内部滚动」的布局：页签天然不动，切页/滚动都不会跳
-    expect(css).toMatch(/html\[data-theme="warm"\] \.tabs \{[^}]*order: 3/);
+    expect(css).toMatch(/html\[data-nav-pos="bottom"\] \.tabs \{[^}]*order: 3/);
+    expect(css).not.toContain('html[data-theme="warm"] .tabs');
     // 外壳（.app / .tabs / .topbar）不能用 fixed / sticky：1.2.8 曾因此白屏与跳动。
     // 二级窗口（.modal）例外 —— 1.2.7 的弹窗就是 fixed，目标机型上验证过。
     const shell = css

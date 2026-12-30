@@ -325,5 +325,12 @@
   "pid.rules.backend_mode": "",
   "pid.rules.backend_auto": "",
   "pid.rules.backend_fp": "",
-  "pid.rules.backend_kretprobe": ""
+  "pid.rules.backend_kretprobe": "",
+  "newyear.prompt.title": "",
+  "newyear.prompt.desc": "",
+  "newyear.prompt.apply": "",
+  "newyear.prompt.skip": "",
+  "about.nav_pos": "",
+  "about.nav_pos.bottom": "",
+  "about.nav_pos.top": ""
 }

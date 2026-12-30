@@ -66,7 +66,7 @@ Upgrade by flashing the new zip over the old one; `config/` and `state/` are pre
 - **Boot guard / pstore crash pause / half-load protection**: avoids bootloops after a bad LKM.
 - **Rules and hiding**: `sus_path`, `sus_mount`, `try_umount`, `hide_modules`, AVC spoofing, optional extra hiding.
 - **WebUI**: status / config / PID hiding / logs / about; APatch environments get an extra APatch card.
-- **Three themes** (1.2.8+ / 1.3.5+): cool blue with rounded cards (default), warm gray minimal, and New Year red-gold (1.3.5+, with festive header badge); switch on the About page, remembered locally.
+- **Three themes & independent nav bar** (1.2.8+ / 1.3.5+): cool blue with rounded cards (default), warm gray minimal, and limited-edition New Year red-gold (1.3.5+, hidden by default, unlocked Dec 31 – Jan 3 with a one-time opt-in switch popup; previewable anytime via `?theme=newyear`); navigation bar position (`bottom` / `top`) is configured independently without jumping on theme switches; switch on the About page, remembered locally.
 - **App hiding & full-screen picker** (1.3.4+): `hidden_apps`, `priority_uid_filter`, and a three-stage progressive `AppPicker` (search, selected pinned to top, batched WebP icon loading).
 - **Faster saving & log viewer overhaul** (1.3.4+ / 1.3.5+): single-round-trip `save_apply` with no-change fast path; log tab with `load`/`apply`/`crash`/`stats` tabs, warning/error filters, keyword search, and NUL-free export.
 - **Probe PID Guard (Beta, optional)**: self-developed `generic_pid_guard` LKM using a `sys_call_table` FP Hook (O(1) fast reject, auto-fallback to `kretprobe`, selectable `auto`/`fp`/`kretprobe`) to spoof `getppid` for matching UID ranges / comm prefixes; all **8 exact KMIs** bundled with a cross-boot crash guard; disabled by default since 1.2.8; enable it on the PID hiding page; after loading it registers itself in `/proc/susfs_hide_modules` alongside `kernelsu`.
@@ -114,7 +114,7 @@ Full safety and disclaimer: [SAFETY.md](docs/SAFETY.md) (Chinese).
 - KSU family cold boot on-device (1.3.5, Xiaomi 15 Ultra / `android15-6.6`): fork LKM (`v2.4.0-r9` base) loads with `resolved 147/147`,
   `integrity=ok`, `apply rc=0`, 23 rules active, `pid_guard` FP Hook loaded and hidden, `kernel_bl_hide` and `prop_spoof` enabled.
 - QEMU GKI: 16/16 guest assertions across all 8 KMIs (`docs/qemu-matrix-134/`); PID Guard 6.1/6.6/6.12/6.18 pass under PAC+BTI (`tools/qemu/pid_guard/`); module-level APatch path 14/14.
-- Offline & CI: Shell tests **87/87 PASS**, Python tests **20/20 OK**, C host tests **2/2 PASS**, WebUI Vitest **21 files / 186 tests PASS**, release gates **10/10 OK**.
+- Offline & CI: Shell tests **87/87 PASS**, Python tests **20/20 OK**, C host tests **2/2 PASS**, WebUI Vitest **22 files / 195 tests PASS**, release gates **10/10 OK**.
 - Not verified: Magisk real-device cold boot, APatch real-device full chain, the other 7 KMI targets on real hardware.
 - PID Guard: only 6.6.77 verified on real hardware (load / hide / live reload / unload); the other 7 KMIs are not device-tested yet (6.1/6.6/6.12/6.18 verified in QEMU with PAC+BTI).
 - `sus_path` directory recreation: since 1.2.7 regular rules are also compared by inode, so the next apply drops the stale rule and re-adds the new inode; instant recovery would still need a kernel event hook (prototype not merged).

@@ -325,5 +325,12 @@
   "pid.rules.backend_mode": "Hook 模式",
   "pid.rules.backend_auto": "自动（优先 FP，不兼容回退 kretprobe）",
   "pid.rules.backend_fp": "仅 FP（sys_call_table，低开销）",
-  "pid.rules.backend_kretprobe": "仅 kretprobe（兼容回退）"
+  "pid.rules.backend_kretprobe": "仅 kretprobe（兼容回退）",
+  "newyear.prompt.title": "🎉 元旦限定主题上线",
+  "newyear.prompt.desc": "元旦将至！是否切换为「元旦红金」限定主题？之后也可以随时在「关于」页切回原主题。",
+  "newyear.prompt.apply": "切换元旦主题",
+  "newyear.prompt.skip": "暂不切换",
+  "about.nav_pos": "导航栏位置",
+  "about.nav_pos.bottom": "底部",
+  "about.nav_pos.top": "顶部"
 }

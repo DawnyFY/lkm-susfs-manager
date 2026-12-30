@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive } from "vue";
 import avatarHhgbmh from "../assets/contributor.jpg";
 import { setStats } from "../api";
 import { locale, setLocale, t, type Locale } from "../i18n";
 import { openWizard, refreshStatus, setBanner, state, withBusy } from "../store";
-import { currentTheme, setTheme, type ThemeName } from "../theme";
+import { activeNavPos, activeTheme, isNewYearThemeAvailable, setNavPos, setTheme, type NavPos, type ThemeName } from "../theme";
 
-const theme = ref<ThemeName>(currentTheme());
+const showNewYearTheme = computed(() => isNewYearThemeAvailable() || activeTheme.value === "newyear");
 
 
 // 交流群：群号与加群链接（qm.qq.com 的短链，点开由 QQ 接管）
@@ -36,8 +36,11 @@ const avatarFailed = reactive<Record<string, boolean>>({});
 const statsOn = computed(() => (state.status.anonymous_stats ?? "1") === "1");
 
 function pickTheme(v: ThemeName): void {
-  theme.value = v;
   setTheme(v);
+}
+
+function pickNavPos(v: NavPos): void {
+  setNavPos(v);
 }
 
 function pickLocale(v: Locale): void {
@@ -75,14 +78,25 @@ async function toggleStats(v: boolean): Promise<void> {
       <div class="row">
         <span>{{ t("about.theme") }}</span>
         <div class="btn-row" style="margin: 0">
-          <button :class="['btn', 'small', { primary: theme === 'cool' }]" type="button" @click="pickTheme('cool')">
+          <button :class="['btn', 'small', { primary: activeTheme === 'cool' }]" type="button" @click="pickTheme('cool')">
             {{ t("about.theme.cool") }}
           </button>
-          <button :class="['btn', 'small', { primary: theme === 'warm' }]" type="button" @click="pickTheme('warm')">
+          <button :class="['btn', 'small', { primary: activeTheme === 'warm' }]" type="button" @click="pickTheme('warm')">
             {{ t("about.theme.warm") }}
           </button>
-          <button :class="['btn', 'small', { primary: theme === 'newyear' }]" type="button" @click="pickTheme('newyear')">
+          <button v-if="showNewYearTheme" :class="['btn', 'small', { primary: activeTheme === 'newyear' }]" type="button" @click="pickTheme('newyear')">
             {{ t("about.theme.newyear") }}
+          </button>
+        </div>
+      </div>
+      <div class="row">
+        <span>{{ t("about.nav_pos") }}</span>
+        <div class="btn-row" style="margin: 0">
+          <button :class="['btn', 'small', { primary: activeNavPos === 'bottom' }]" type="button" @click="pickNavPos('bottom')">
+            {{ t("about.nav_pos.bottom") }}
+          </button>
+          <button :class="['btn', 'small', { primary: activeNavPos === 'top' }]" type="button" @click="pickNavPos('top')">
+            {{ t("about.nav_pos.top") }}
           </button>
         </div>
       </div>

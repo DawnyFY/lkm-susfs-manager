@@ -66,7 +66,7 @@
 - **启动守卫 / pstore 崩溃暂停 / 半加载保护**：避免错误 LKM 导致反复 bootloop。
 - **规则与隐藏**：`sus_path`、`sus_mount`、`try_umount`、`hide_modules`、AVC 伪装、扩展隐藏项。
 - **WebUI**：状态 / 配置 / PID 隐藏 / 日志 / 关于；APatch 环境额外显示 APatch 卡片。
-- **三套主题**（1.2.8+ / 1.3.5+）：冷蓝圆角（默认）/ 暖灰极简 / 元旦红金（1.3.5+，含节日顶栏徽章），在关于页切换，选择存本地。
+- **三套主题与独立导航栏**（1.2.8+ / 1.3.5+）：冷蓝圆角（默认）/ 暖灰极简 / 元旦红金限定（1.3.5+，默认隐藏，12 月 31 日–1 月 3 日开放并弹窗询问是否切换，支持 `?theme=newyear` 预览），导航栏位置（底部 / 顶部）独立可调且不随主题跳动，在关于页切换，选择存本地。
 - **应用隐藏与全屏选择器**（1.3.4+）：`hidden_apps`、`priority_uid_filter` 与三阶段渐进加载 `AppPicker`（搜索、已选置顶、按批次 WebP 图标加载）。
 - **保存提速与日志页重构**（1.3.4+ / 1.3.5+）：单次 `save_apply` + 无变化快速路径；日志页支持 `load`/`apply`/`crash`/`stats` 分区切换、告警/错误筛选、关键词搜索与零 NUL 导出。
 - **前端技术栈**（1.2.8+）：Vite + Vue 3 + TypeScript 构建，Vitest 单测；产物打成 IIFE 经典脚本（不用 ESM），兼容 `ksu://` 加载方式；多语言改为 JSON 词典 + `template.json`，社区可直接提交翻译。
@@ -148,7 +148,7 @@ sh tools/build_webui.sh          # npm ci（首次）+ 类型检查 + vite build
 - KSU 系真机冷启动（1.3.5，小米 15 Ultra / `android15-6.6`）：fork LKM（基于 `v2.4.0-r9`）加载 `resolved 147/147`、
   `integrity=ok`、`apply rc=0`、23 条规则生效，`pid_guard` FP Hook 装载并隐藏，`kernel_bl_hide` 与 `prop_spoof` 均启用。
 - QEMU GKI：8 个 KMI 各 16 项 guest 断言全 PASS（证据 `docs/qemu-matrix-134/`）；PID Guard 6.1/6.6/6.12/6.18 在 PAC+BTI 下全 PASS（`tools/qemu/pid_guard/`）；模块级 APatch 路径 14/14 PASS。
-- 离线与 CI：Shell 单测 **87/87 PASS**、Python 单测 **20/20 OK**、C 宿主测试 **2/2 PASS**、WebUI Vitest **21 文件 186 项 PASS**、发布门禁 **10/10 OK**。
+- 离线与 CI：Shell 单测 **87/87 PASS**、Python 单测 **20/20 OK**、C 宿主测试 **2/2 PASS**、WebUI Vitest **22 文件 195 项 PASS**、发布门禁 **10/10 OK**。
 - KMI 覆盖：8 个 KMI 中仅 `android15-6.6` 做过真机冷启动验证；其余 7 套只做编译 + QEMU/离线。
 - 社区分布（匿名统计，2026-11-25：437 次安装 / 135 种内核串）：**91% 的安装落在已打包的 8 个 KMI 内**，
   其余 22 种内核串（35 次）匹配不到，其中 4 种是 4.x/5.4 旧内核（不支持）。

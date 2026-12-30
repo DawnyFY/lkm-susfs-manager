@@ -5,14 +5,34 @@ import AboutTab from "./components/AboutTab.vue";
 import ConfigTab from "./components/ConfigTab.vue";
 import LogTab from "./components/LogTab.vue";
 import PidTab from "./components/PidTab.vue";
+import Sheet from "./components/Sheet.vue";
 import Wizard from "./components/Wizard.vue";
 import StatusTab from "./components/StatusTab.vue";
 import { hasKsu } from "./bridge";
 import { t } from "./i18n";
 import { clearBanner, closeWizard, openWizard, pillKind, refreshStatus, state, withBusy } from "./store";
-import { activeTheme } from "./theme";
+import { activeTheme, isNewYearSeason, markNewYearPromptSeen, setTheme, shouldPromptNewYearTheme } from "./theme";
 
 const WIZARD_KEY = "wizard_done_v1";
+const nyPromptOpen = ref(false);
+
+function maybePromptNewYearTheme(): void {
+  if (!noKsu.value && !state.wizard.open && shouldPromptNewYearTheme()) {
+    nyPromptOpen.value = true;
+  }
+}
+
+function dismissNewYearPrompt(): void {
+  markNewYearPromptSeen();
+  nyPromptOpen.value = false;
+}
+
+function acceptNewYearTheme(): void {
+  setTheme("newyear");
+  markNewYearPromptSeen();
+  nyPromptOpen.value = false;
+}
+
 function readWizardFlag(): boolean {
   try {
     return localStorage.getItem(WIZARD_KEY) === "1";
@@ -27,6 +47,7 @@ function markWizardSeen(): void {
     /* 存不下就算了 */
   }
   closeWizard();
+  maybePromptNewYearTheme();
 }
 
 function maybeAutoWizard(): void {
@@ -71,7 +92,7 @@ const holidayBadge = computed(() => {
   if (m === 11 && d >= 24 && d <= 26) {
     return { cls: "xmas-tag", key: "app.christmas" };
   }
-  if ((m === 11 && d === 31) || (m === 0 && d <= 3)) {
+  if (isNewYearSeason(now)) {
     return { cls: "ny-tag", key: "app.newyear" };
   }
   return null;
@@ -127,6 +148,7 @@ window.addEventListener("hashchange", () => {
 
 onMounted(async () => {
   maybeAutoWizard();
+  maybePromptNewYearTheme();
   if (noKsu.value) return;
   await withBusy(async () => {
     try {
@@ -171,5 +193,12 @@ onMounted(async () => {
       </button>
     </nav>
     <Wizard v-if="state.wizard.open" :replay="state.wizard.replay" @close="markWizardSeen" />
+    <Sheet :open="nyPromptOpen" :title="t('newyear.prompt.title')" @close="dismissNewYearPrompt">
+      <p class="hint" style="margin: 0">{{ t("newyear.prompt.desc") }}</p>
+      <template #actions>
+        <button type="button" class="btn small" @click="dismissNewYearPrompt">{{ t("newyear.prompt.skip") }}</button>
+        <button type="button" class="btn primary small" @click="acceptNewYearTheme">{{ t("newyear.prompt.apply") }}</button>
+      </template>
+    </Sheet>
   </div>
 </template>

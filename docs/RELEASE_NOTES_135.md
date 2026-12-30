@@ -1,15 +1,17 @@
 # LKM SUSFS管理器 v1.3.5
 
-> 产物 45,545,874 B / `c5c1cc8cbb4911f7a192a180b664d104b6d51dccdf997d853ca5491cdba91b15` / manifest `5211ccbf…`（71 文件）
+> 产物 45,546,740 B / `f8edebe634c5ec3ee5c3c5ebb0e40c7d0f396fb6d9ed8dddcd55a452316888fd` / manifest `fb754241…`（71 文件）
 
-1.3.5 新增元旦红金主题（`newyear`）与节日徽章，在 fork LKM 中修复 `LSPosed v2.x` 管理器在隐藏 `/data/adb` 时的闪退冲突，修复 fork LKM `spoof_prop` 在 CFI 内核上的必现 panic 重启及 `bl_hide`/`proc_view`/`generic_pid_guard` 在 5.10/5.15 LLVM-CFI + BTI 内核上的 `kretprobe` 崩溃风险，并为 `generic_pid_guard` 增加独立防崩溃循环守卫与 pstore 日志导出。
+1.3.5 新增元旦红金主题（`newyear`，默认隐藏，仅 12 月 31 日–1 月 3 日解锁并弹窗询问是否切换）与节日徽章，在 fork LKM 中修复 `LSPosed v2.x` 管理器在隐藏 `/data/adb` 时的闪退冲突，修复 fork LKM `spoof_prop` 在 CFI 内核上的必现 panic 重启及 `bl_hide`/`proc_view`/`generic_pid_guard` 在 5.10/5.15 LLVM-CFI + BTI 内核上的 `kretprobe` 崩溃风险，并为 `generic_pid_guard` 增加独立防崩溃循环守卫与 pstore 日志导出。
 
 ## 新：元旦红金主题（`newyear`）与节日徽章
 
 - 关于页「主题」新增第三套主题 **「元旦红金 / New Year」**（默认仍为冷蓝 `cool`），支持浅色（暖象牙底 `#faf5f2` + 朱红 `#c81e3a` + 香槟金 `#c98a2c`）与深色（曜石酒红 `#120a0b` + `#f0485e` + `#f0b85b`）模式。
+- 默认隐藏该主题选项，仅在 **12 月 31 日（元旦前一天）– 1 月 3 日** 开放选择，并在打开 WebUI 时弹窗询问一次是否切换为「元旦红金」（每个元旦季仅提示一次，不与首次配置向导重叠）；节后自动回退至切换前的常规主题（冷蓝或暖灰）。
 - 卡片顶部金线与暖红晨光、红金渐变主按钮、金边标签及绯红激活页签；未使用 `backdrop-filter` 或外壳 `fixed`/`sticky`，保持与老 WebView 兼容。
-- 支持 `?theme=newyear` 临时预览（不写入 `localStorage`）。
+- 仍支持 `?theme=newyear` 随时临时预览（不写入 `localStorage`）。
 - 新增响应式 `activeTheme` 与节日徽章联动：切换至「元旦红金」主题立即显示「🎉 元旦快乐 / 🎉 Happy New Year」；其他主题下在 12 月 24–26 日显示圣诞徽章、12 月 31 日–1 月 3 日显示元旦徽章。
+- 新增独立 **「导航栏位置 / Navigation bar」** 设置（默认「底部」，可切至「顶部」，支持 `?nav=top|bottom` 临时预览）：导航栏位置不再随主题切换跳动，继续保持 `order` 布局（无外壳 `fixed`/`sticky`）。
 
 ## 修复：fork LKM `spoof_prop` CFI panic 重启与 `kretprobe` 跳板桩问题
 

@@ -325,5 +325,12 @@
   "pid.rules.backend_mode": "Hook mode",
   "pid.rules.backend_auto": "Auto (prefer FP, fallback to kretprobe)",
   "pid.rules.backend_fp": "FP only (sys_call_table, low overhead)",
-  "pid.rules.backend_kretprobe": "kretprobe only (compatibility fallback)"
+  "pid.rules.backend_kretprobe": "kretprobe only (compatibility fallback)",
+  "newyear.prompt.title": "🎉 New Year Theme Available",
+  "newyear.prompt.desc": "Happy New Year! Switch to the limited-edition Red-Gold New Year theme? You can switch back anytime on the About page.",
+  "newyear.prompt.apply": "Switch to New Year",
+  "newyear.prompt.skip": "Keep current",
+  "about.nav_pos": "Navigation bar",
+  "about.nav_pos.bottom": "Bottom",
+  "about.nav_pos.top": "Top"
 }

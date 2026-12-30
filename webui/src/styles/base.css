@@ -1081,17 +1081,11 @@ details summary {
   }
 }
 
-/* 暖灰窄屏：页签排到内容下、吸底（用 sticky + order，不用 fixed：
-   老 WebView 里 fixed 元素配合毛玻璃会被撑成整屏，盖住页面内容） */
-@media (max-width: 580px) {
-  html[data-theme="warm"] .tabs {
-    order: 3;
-    margin: 0 0 calc(8px + env(safe-area-inset-bottom));
-    padding: 5px;
-    border-radius: var(--tabs-radius);
-    background: var(--card);
-    box-shadow: 0 6px 24px rgba(24, 24, 27, 0.14);
-  }
+/* 导航栏位置独立于主题，由 html[data-nav-pos] 控制（order:3 留在滚动容器外，不用 fixed/sticky） */
+html[data-nav-pos="bottom"] .tabs {
+  order: 3;
+  margin: 6px 0 calc(8px + env(safe-area-inset-bottom));
+  padding: 5px;
 }
 
 /* 二级窗口（预设路径 / 强制 KMI / 公告）：结构沿用 1.2.7 的 modal。
